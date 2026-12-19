@@ -7,7 +7,8 @@ const canonicalUrl=value=>api&&value==='ws://localhost:4317/ws'?defaultUrl:value
 const savedUrl=localStorage.getItem('rally-server')||defaultUrl;
 let url=canonicalUrl(savedUrl),tokenKey=()=> 'rally-token:'+url;
 if(savedUrl!==url&&!localStorage.getItem(tokenKey())&&localStorage.getItem('rally-token:'+savedUrl))localStorage.setItem(tokenKey(),localStorage.getItem('rally-token:'+savedUrl));
-let token=localStorage.getItem(tokenKey()),socket,profile=null,lobby=null,games=[],installations={},demoInstalled=[],running=false,view='lobby',processTimer,overlaySignature='',connectionEpoch=0,simulatedSoloId=null;
+let token=localStorage.getItem(tokenKey()),socket,profile=null,lobby=null,games=[],installations={},demoInstalled=[],running=false,view='lobby',processTimer,overlaySignature='',connectionEpoch=0,simulatedSoloId=null,preparedMatchId=null,launchRequestedId=null,launchPendingId=null,processState='not-running';
+function resetMatchLaunch(){preparedMatchId=launchRequestedId=launchPendingId=null;processState='not-running';}
 const game=id=>games.find(g=>g.id===id);
 const installed=()=>api?Object.keys(installations):demoInstalled;
 const showNotice=(text,success=false)=>{$('notice').hidden=false;$('notice').classList.toggle('success',success);$('notice').textContent=text};
@@ -48,7 +49,7 @@ async function connect(name){
      if(m.type==='error'){failed=true;showNotice(m.message);if(!authenticated){clearTimeout(timeout);connectButton(false);}}
      if(m.type==='state'){
        authenticated=true;clearTimeout(timeout);connectButton(false);
-       if(lobby?.id!==m.lobby?.id){running=false;simulatedSoloId=null;}
+       if(lobby?.id!==m.lobby?.id){running=false;simulatedSoloId=null;resetMatchLaunch();}
        profile=m.profile;lobby=m.lobby;connectionStatus('Connected · '+profile.name,true);
        $('signin').hidden=true;$('workspace').hidden=false;render();checkProcess();
      }
@@ -127,7 +128,10 @@ function hostSetup(l,g){
  if(simulated)return '';
  let html='<div class="match-setup"><h3>Selected match</h3><div class="match-values"><div><span>Mode</span><strong>'+escapeHtml(mode)+'</strong></div><div><span>Map</span><strong>'+escapeHtml(l.map)+'</strong></div></div>';
  if(classic||menuFirst){
-  if(menuFirst)html+='<div class="callout"><strong>Menu-first launch</strong> · Automatic map loading at startup is disabled for WaW after a reported game crash. Wait until the multiplayer main menu has finished loading. For your first retest, use Start New Server and select the map/mode in the game menu; keep it local/private. The console is an optional separate test.</div>';
+  if(menuFirst){
+   const prepared=preparedMatchId===l.id;
+   html+='<div class="callout"><strong>Menu-first launch</strong> · '+(prepared?'The selected match was copied.':'Rally prepares the selected match for the in-game console.')+' Wait until the multiplayer menu is fully loaded. Open the console (~), paste the command below and press Enter once. Only do this in your own local/private game.</div><div class="setup-commands"><div><code>/g_gametype '+escapeHtml(setup.modeCodes[l.mode])+'; map '+escapeHtml(setup.mapCodes[l.map])+'</code>'+formButton(prepared?'Copy match again':'Copy selected match','prepare-match',!running||!!l.connection)+'</div></div><p class="muted">If your game does not accept both commands on one line, copy and enter them separately below. The game’s Start New Server menu is another fallback.</p>';
+  }
   else html+='<p class="muted">Launch selected match passes the voted mode and map to this game. If it is already running or ignores the launch arguments, use its private game menu or the console commands below. Only enter these in your own local game, never a public server.</p>';
   html+='<div class="setup-commands"><div><code>/g_gametype '+escapeHtml(setup.modeCodes[l.mode])+'</code>'+formButton('Copy mode','copy-setup:0',!running,'subtle')+'</div><div><code>/map '+escapeHtml(setup.mapCodes[l.map])+'</code>'+formButton('Copy map','copy-setup:1',!running,'subtle')+'</div></div><p class="muted">If using the console, wait at the multiplayer menu, enable the console in game options if needed, and apply mode first, then map. Use only a local/private match; do not run these commands in someone else’s server.</p>';
  }else{
@@ -141,8 +145,17 @@ function verifyHostSetup(){
 }
 function hostLaunchButtons(l,g){
  if(!api)return '';
- const classic=g.setup?.strategy==='classic',disabled=running||!installed().includes(g.id);
- return formButton(classic?'Launch selected match':g.setup?.strategy==='console-after-menu'?'Launch '+g.short+' normally':'Launch '+g.short,'launch-match',disabled)+(classic?formButton('Open game only','launch',disabled,'subtle'):'');
+ const classic=g.setup?.strategy==='classic',disabled=running||processState==='campaign-process'||launchPendingId===l.id||!installed().includes(g.id);
+ return formButton(classic?'Launch selected match':g.setup?.strategy==='console-after-menu'?'Launch '+g.short+' & copy match':'Launch '+g.short,'launch-match',disabled)+(classic?formButton('Open game only','launch',disabled,'subtle'):'');
+}
+function processLabel(l,simulated=false){
+ if(simulated)return 'Simulated readiness';
+ if(!api)return running?'Game detected':'Waiting for simulation';
+ if(processState==='campaign-process')return 'Campaign detected · select Multiplayer in WaW';
+ if(running)return l.game==='waw'?'Multiplayer process detected · wait for its menu':'Game detected';
+ if(launchPendingId===l.id)return 'Requesting launch…';
+ if(processState==='unavailable')return 'Could not check the game process · retry';
+ return launchRequestedId===l.id?'Waiting for the game · if it closed, launch again':'Waiting for game process';
 }
 function renderLobby(){
  if(!profile)return;
@@ -178,13 +191,13 @@ function renderLobby(){
     hostLaunchButtons(l,g)+
     formButton(simulated?'Simulated game ready':'Simulate game ready','solo-simulate',simulated||running,'subtle')+
     (simulated&&api?formButton('Use real game instead','solo-real',false,'subtle'):'')+
-    '<span class="muted">'+(simulated?'Simulated readiness':running?'Real game detected':'Waiting for game process')+'</span></div>';
+    '<span class="muted">'+processLabel(l,simulated)+'</span></div>';
   html+=hostSetup(l,g);
   if(!l.connection)html+='<div class="actions">'+formButton('Mark test session ready','solo-session-up',!running)+'</div>';
   else html+='<div class="callout">Practice session ready. Rally will not dispatch a remote game connection.</div>'+formButton(self.loaded?'Ready ✓':"I’m Loaded / Continue Test",'loaded',!running||self.loaded);
   html+='</div>';
  }else if(l.phase==='handshake'){
-  html+='<div class="panel"><h2>'+ (isHost?'Prepare the session':'Launch your game')+'</h2><p>'+ (isHost?'Launch the game and verify the selected private match is ready.':'Host: '+escapeHtml(l.players.find(p=>p.id===l.hostId)?.name))+'</p><div class="actions">'+(isHost&&api?hostLaunchButtons(l,g):formButton(api?'Launch '+g.short:'Simulate running game','launch',running||!installed().includes(g.id)))+'<span class="muted">'+(running?'Game detected':api?'Waiting for game process':'Waiting for simulation')+'</span></div>';
+  html+='<div class="panel"><h2>'+ (isHost?'Prepare the session':'Launch your game')+'</h2><p>'+ (isHost?'Launch the game and verify the selected private match is ready.':'Host: '+escapeHtml(l.players.find(p=>p.id===l.hostId)?.name))+'</p><div class="actions">'+(isHost&&api?hostLaunchButtons(l,g):formButton(api?'Launch '+g.short:'Simulate running game','launch',running||!installed().includes(g.id)))+'<span class="muted">'+processLabel(l)+'</span></div>';
   if(isHost&&!l.connection)html+=hostSetup(l,g)+'<form id="upForm"><label for="hostValue">'+(g.connection==='clipboard'?'Private server IPv4:port':'Your invite display name')+'</label><input id="hostValue" required placeholder="'+(g.connection==='clipboard'?'192.168.1.10:28960':'Host display name')+'"><div class="actions"><button '+(!running?'disabled':'')+'>Session is up</button></div></form>';
   if(!l.connection&&!isHost)html+='<p>Waiting for host to confirm that the session is up.</p>';
   if(l.connection){
@@ -213,20 +226,31 @@ function renderLobby(){
  if($('upForm'))$('upForm').onsubmit=e=>{e.preventDefault();try{verifyHostSetup();send('session_up',{value:$('hostValue').value});}catch(error){showNotice(error.message);}};
  if($('resultsForm'))$('resultsForm').onsubmit=e=>{e.preventDefault();send('submit',{score:$('score').value,winnerIds:[...document.querySelectorAll('[name=winner]:checked')].map(x=>x.value)});};
 }
+let processPollBusy=false;
 async function checkProcess(){
- if(!api)return;
+ if(!api||processPollBusy)return;
+ processPollBusy=true;
+ try{
  const active=socket?.readyState===WebSocket.OPEN&&lobby?.phase==='handshake', selected=lobby?.game,lobbyId=lobby?.id;
- let detected=false;
- if(active&&selected&&!(lobby?.test&&simulatedSoloId===lobbyId)){try{detected=await api.running(selected);}catch{detected=false;}}
+ const simulationAtStart=!!(lobby?.test&&simulatedSoloId===lobbyId);
+ let detected=false,nextState='not-running';
+ if(active&&selected&&!simulationAtStart){
+  try{
+   nextState=selected==='waw'?await api.gameStatus(selected):await api.running(selected)?'multiplayer-process':'not-running';
+   detected=nextState==='multiplayer-process';
+  }catch{nextState='unavailable';}
+ }
  // A process lookup can finish after a session changes. Ignore stale results.
  if(lobby?.id!==lobbyId||active!==(socket?.readyState===WebSocket.OPEN&&lobby?.phase==='handshake'))return;
- const simulated=!!(active&&lobby?.test&&simulatedSoloId===lobbyId);
+ if(simulationAtStart!==!!(lobby?.test&&simulatedSoloId===lobbyId))return;
+ const simulated=!!(active&&simulationAtStart);
  detected=!!(detected||simulated);
- if(detected!==running){running=detected;if(profile)renderLobby();}
+ if(detected!==running||nextState!==processState){running=detected;processState=nextState;if(profile)renderLobby();}
  const ready=!!(active&&running&&lobby?.connection&&!lobby.players.find(p=>p.id===profile.id)?.loaded);
- const state={visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated,mode:lobby?.mode,map:lobby?.map,host:lobby?.hostId===profile?.id};
+ const state={visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated,mode:lobby?.mode,map:lobby?.map,host:lobby?.hostId===profile?.id,prepared:!!(active&&preparedMatchId===lobbyId)};
  const signature=JSON.stringify(state);
- if(signature!==overlaySignature){overlaySignature=signature;try{await api.overlay(state);}catch{}}
+ if(signature!==overlaySignature){overlaySignature=signature;try{await api.overlay(state);}catch{overlaySignature='';}}
+ }finally{processPollBusy=false;}
 }
 async function doAction(action){
  const [type,...rest]=action.split(':'),arg=rest.join(':');hideNotice();
@@ -239,25 +263,44 @@ async function doAction(action){
   else {demoInstalled=demoInstalled.includes(arg)?demoInstalled.filter(x=>x!==arg):[...demoInstalled,arg];localStorage.setItem('rally-demo',JSON.stringify(demoInstalled));}
   if(lobby?.phase==='queue')send('manifest',{installed:installed()});render();return;
  }
- if(type==='create'||type==='create_test'){running=false;simulatedSoloId=null;send(type,{installed:installed()});}
+ if(type==='create'||type==='create_test'){running=false;simulatedSoloId=null;resetMatchLaunch();send(type,{installed:installed()});}
  else if(type==='solo-host'){if(lobby?.test)send('offer',{volunteer:true,ping:0,upload:0});}
- else if(type==='solo-simulate'){if(lobby?.test&&lobby.phase==='handshake'){simulatedSoloId=lobby.id;running=true;renderLobby();checkProcess();}}
- else if(type==='solo-real'){if(lobby?.test){simulatedSoloId=null;running=false;renderLobby();checkProcess();}}
+ else if(type==='solo-simulate'){if(lobby?.test&&lobby.phase==='handshake'){resetMatchLaunch();simulatedSoloId=lobby.id;running=true;renderLobby();checkProcess();}}
+ else if(type==='solo-real'){if(lobby?.test){simulatedSoloId=null;running=false;resetMatchLaunch();renderLobby();checkProcess();}}
  else if(type==='solo-session-up'){if(lobby?.test&&lobby.phase==='handshake'&&lobby.hostId===profile.id&&running){verifyHostSetup();send('session_up');}}
  else if(type==='vote')send('vote',{choice:arg});
  else if(type==='pass')send('offer',{volunteer:false});
  else if(type==='copycode'){if(api)await api.copyCode(lobby.code);else await navigator.clipboard.writeText(lobby.code);showNotice('Lobby code copied.',true);}
  else if(type==='launch-match'){
-   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id)return;
+   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||launchPendingId===lobby.id||simulatedSoloId===lobby.id)return;
    const current=lobby.id;
-   const result=await api.launchMatch(lobby.game,lobby.mode,lobby.map,lobby.test===true);
-   if(lobby?.id!==current||lobby.phase!=='handshake'||result.status==='cancelled')return;
-   const messages={'arguments-sent':'Selected map and mode sent to the game. Verify them after loading.',manual:'Game launch requested. Set the map and mode in its private/custom game menu.','menu-first':'Normal multiplayer launch requested with no map-loading arguments. Wait for the menu before setting up the selected private match.','already-running':'The game is already running. Use the private match menu or console commands.'};
-   showNotice(messages[result.status]||'Check the game to verify setup.',true);checkProcess();
+   launchPendingId=current;renderLobby();
+   try{
+    const result=await api.launchMatch(lobby.game,lobby.mode,lobby.map,lobby.test===true);
+    if(lobby?.id!==current||lobby.phase!=='handshake'||result.status==='cancelled')return;
+    launchRequestedId=current;
+    if(result.prepared===true)preparedMatchId=current;
+    const messages={'arguments-sent':'Selected map and mode sent to the game. Verify them after loading.',manual:'Game launch requested. Set the map and mode in its private/custom game menu.','menu-first':'WaW launched normally, and the selected match was copied. Wait for the multiplayer menu, then paste into the game console and press Enter.','already-open':'WaW is already open. Go to its multiplayer menu, open the console, paste the copied match command and press Enter.','already-running':'The game is already running. Use the private match menu or console commands.'};
+    showNotice(messages[result.status]||'Check the game to verify setup.',true);
+   }finally{
+    if(launchPendingId===current)launchPendingId=null;
+    if(lobby?.id===current){renderLobby();checkProcess();}
+   }
+ }
+ else if(type==='prepare-match'){
+   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||!running||lobby.connection||simulatedSoloId===lobby.id||game(lobby.game)?.setup.strategy!=='console-after-menu')return;
+   const target=lobby.id;
+   await api.prepareMatch(lobby.game,lobby.mode,lobby.map,lobby.test===true);
+   if(lobby?.id!==target||lobby.phase!=='handshake')return;
+   preparedMatchId=target;renderLobby();checkProcess();
+   showNotice('Selected match copied. Only at your fully loaded multiplayer menu, open the console (~), paste and press Enter.',true);
  }
  else if(type==='copy-setup'){
-   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||!running)return;
+   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||!running||simulatedSoloId===lobby.id)return;
+   const target=lobby.id;
    await api.copyMatchCommand(lobby.game,lobby.mode,lobby.map,lobby.test===true,Number(arg));
+   if(lobby?.id!==target||lobby.phase!=='handshake')return;
+   preparedMatchId=null;renderLobby();checkProcess();
    showNotice('Command copied. Paste it into your own game console and press Enter.',true);
  }
  else if(type==='launch'){if(api){await api.launch(lobby.game);showNotice('Game launch requested.',true);}else{running=true;renderLobby();}}
@@ -275,7 +318,7 @@ async function doAction(action){
    send('loaded');
  }
  else if(type==='cancel'){if(confirm(lobby?.test?'Cancel this solo test?':'Cancel this session for everyone?'))send('cancel');}
- else if(type==='leave'){running=false;simulatedSoloId=null;send('leave');}
+ else if(type==='leave'){running=false;simulatedSoloId=null;resetMatchLaunch();send('leave');}
  else send(type);
  }catch(error){showNotice(error.message||String(error));}
 }
@@ -288,7 +331,7 @@ function selectCoordinator(value){
  if(!['ws:','wss:'].includes(parsed.protocol)||parsed.pathname!=='/ws'||parsed.username||parsed.password||parsed.search||parsed.hash)throw Error('Use a trusted ws:// or wss:// address ending in /ws.');
  if(parsed.protocol==='ws:'&&!['127.0.0.1','localhost','[::1]'].includes(parsed.hostname)&&!confirm('Unencrypted connection: only continue on a trusted private network.'))return;
  disconnectCurrent();url=canonicalUrl(parsed.href);$('server').value=url;localStorage.setItem('rally-server',url);
- token=localStorage.getItem(tokenKey());profile=lobby=null;running=false;simulatedSoloId=null;$('workspace').hidden=true;$('signin').hidden=false;hideNotice();
+ token=localStorage.getItem(tokenKey());profile=lobby=null;running=false;simulatedSoloId=null;resetMatchLaunch();$('workspace').hidden=true;$('signin').hidden=false;hideNotice();
  if(token)connect();
  else if(localMode()){prepareLocal();$('name').focus();}
  else $('name').focus();
@@ -340,7 +383,7 @@ async function init(){
   $('environment').textContent='Desktop · local manifest';installations=await api.installations();$('desktopSettings').hidden=false;
   const monitors=await api.monitors();$('monitor').innerHTML=monitors.map(m=>'<option value="'+m.id+'" '+(m.selected?'selected':'')+'>'+escapeHtml(m.label)+'</option>').join('');
   $('monitor').onchange=()=>api.setMonitor($('monitor').value);
-  api.onJoin(()=>doAction('loaded'));processTimer=setInterval(checkProcess,1500);
+  api.onPrepare(()=>doAction('prepare-match'));api.onJoin(()=>doAction('loaded'));processTimer=setInterval(checkProcess,1500);
  }else{
   try{demoInstalled=JSON.parse(localStorage.getItem('rally-demo')||'[]').filter(id=>game(id));}catch{demoInstalled=[];}
  }
@@ -348,5 +391,5 @@ async function init(){
  else if(localMode())prepareLocal();
 }
 $('identityHelp').innerHTML='Saved identity stays on this device. <button id="resetIdentity" class="subtle" type="button">Reset identity</button>';
-$('resetIdentity').onclick=()=>{if(confirm('Forget this local identity? Your existing XP will remain on the coordinator but cannot be accessed without the token.')){disconnectCurrent();localStorage.removeItem(tokenKey());token=null;profile=lobby=null;$('workspace').hidden=true;$('signin').hidden=false;hideNotice();}};
+$('resetIdentity').onclick=()=>{if(confirm('Forget this local identity? Your existing XP will remain on the coordinator but cannot be accessed without the token.')){disconnectCurrent();localStorage.removeItem(tokenKey());token=null;profile=lobby=null;running=false;simulatedSoloId=null;resetMatchLaunch();$('workspace').hidden=true;$('signin').hidden=false;hideNotice();}};
 init().catch(e=>showNotice(e.message));

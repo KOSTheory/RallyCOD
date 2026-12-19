@@ -8,7 +8,8 @@ const {isIP}=require('node:net');
 const {promisify}=require('node:util');
 const exec=promisify(execFile);
 const games=require('../public/games.json');
-const {matchPlan}=require('./match-launch.cjs');
+const {matchPlan,launchPlannedMatch}=require('./match-launch.cjs');
+const {gameProcessState}=require('./game-process.cjs');
 const {LocalCoordinator}=require('./local-coordinator.cjs');
 const localCoordinator=new LocalCoordinator();
 const {UpdateManager}=require('../scripts/git-updater.cjs');
@@ -31,16 +32,16 @@ function installations(){
  for(const g of games){try{result[g.id]=verify(g.id,settings.paths[g.id]);}catch{}}
  return result;
 }
-async function running(id){
+async function gameStatus(id){
  const g=adapter(id);
- if(process.platform!=='win32'||!installations()[id])return false;
+ if(process.platform!=='win32'||!installations()[id])return 'not-running';
  const tasklist=path.join(process.env.SystemRoot||'C:\\Windows','System32','tasklist.exe');
- for(const exe of g.executables){
-   const {stdout}=await exec(tasklist,['/FI','IMAGENAME eq '+exe,'/FO','CSV','/NH'],{windowsHide:true,timeout:3000,maxBuffer:256*1024});
-   if(stdout.split(/\r?\n/).some(line=>line.toLowerCase().startsWith('"'+exe.toLowerCase()+'",')))return true;
- }
- return false;
+ return gameProcessState(g,async exe=>{
+  const {stdout}=await exec(tasklist,['/FI','IMAGENAME eq '+exe,'/FO','CSV','/NH'],{windowsHide:true,timeout:3000,maxBuffer:256*1024});
+  return stdout;
+ });
 }
+async function running(id){return await gameStatus(id)==='multiplayer-process';}
 function authorize(event,win){if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw Error('Unauthorized IPC request.');}
 function handle(name,fn){ipcMain.handle(name,(event,...args)=>{authorize(event,main);return fn(...args);});}
 function lock(win){
@@ -51,14 +52,15 @@ function lock(win){
 function placeOverlay(){
  if(!overlay)return;
  const d=screen.getAllDisplays().find(d=>String(d.id)===monitorId)||screen.getPrimaryDisplay();
- const w=Math.min(580,d.workArea.width),h=102;
+ const w=Math.min(620,d.workArea.width),h=114;
  overlay.setBounds({x:d.workArea.x+Math.round((d.workArea.width-w)/2),y:d.workArea.y+12,width:w,height:h});
 }
 function setOverlay(state){
  const g=games.find(g=>g.short===state?.game);
  const mode=g?.modes.find(m=>m.id===state?.mode);
  const selection=mode?.maps.includes(state?.map)?mode.name+' · '+state.map:'';
- overlayState={visible:state?.visible===true,ready:state?.ready===true,game:g?.short||'',selection,host:state?.host===true,sessionUp:state?.sessionUp===true,test:state?.test===true,simulated:state?.test===true&&state?.simulated===true};
+ const prepare=!!(g?.setup.strategy==='console-after-menu'&&selection&&state?.visible===true&&state?.host===true&&state?.sessionUp!==true&&state?.simulated!==true);
+ overlayState={prepare,prepared:prepare&&state?.prepared===true,visible:state?.visible===true,ready:state?.ready===true,game:g?.short||'',selection,host:state?.host===true,sessionUp:state?.sessionUp===true,test:state?.test===true,simulated:state?.test===true&&state?.simulated===true};
  if(!overlay)return;
  if(overlayState.visible){
    placeOverlay();overlay.webContents.send('overlay-state',overlayState);
@@ -68,7 +70,7 @@ function setOverlay(state){
 async function createWindows(){
  const webPreferences={contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true};
  main=new BrowserWindow({width:1230,height:800,minWidth:720,minHeight:560,backgroundColor:'#10151c',title:'Rally — Classic Multiplayer',webPreferences:{...webPreferences,preload:path.join(__dirname,'preload.cjs')}});
- overlay=new BrowserWindow({width:580,height:102,show:false,frame:false,alwaysOnTop:true,skipTaskbar:true,resizable:false,backgroundColor:'#19212b',webPreferences:{...webPreferences,preload:path.join(__dirname,'overlay-preload.cjs')}});
+ overlay=new BrowserWindow({width:620,height:114,show:false,frame:false,alwaysOnTop:true,skipTaskbar:true,resizable:false,backgroundColor:'#19212b',webPreferences:{...webPreferences,preload:path.join(__dirname,'overlay-preload.cjs')}});
  lock(main);lock(overlay);
  await overlay.loadFile(path.join(__dirname,'overlay.html'));
  overlay.webContents.on('did-finish-load',()=>overlay.webContents.send('overlay-state',overlayState));
@@ -106,10 +108,12 @@ app.whenReady().then(async()=>{
  });
  handle('remove',id=>{adapter(id);delete settings.paths[id];save();return installations();});
  handle('running',id=>running(id));
+ handle('game-status',id=>gameStatus(id));
  async function spawnGame(id,args=[]){
   if(process.platform!=='win32')throw Error('Game launching is Windows-only.');
   const file=verify(id,settings.paths[id]);
-  if(await running(id))return false;
+  const status=await gameStatus(id);
+  if(status==='multiplayer-process'||status==='campaign-process')return false;
   await new Promise((resolve,reject)=>{
    const child=spawn(file,args,{cwd:path.dirname(file),detached:true,stdio:'ignore',shell:false,windowsHide:false});
    child.once('error',reject);child.once('spawn',()=>{child.unref();resolve();});
@@ -122,8 +126,15 @@ app.whenReady().then(async()=>{
    const result=await dialog.showMessageBox(main,{type:'warning',title:'Start a local listen match?',message:plan.mode+' · '+plan.map,detail:'Only host on a trusted private network. Rally does not configure firewall rules, passwords, or port forwarding. If you prefer to set up a private game yourself, use Open game only.',buttons:['Cancel','Launch selected match'],defaultId:0,cancelId:0});
    if(result.response!==1)return {status:'cancelled'};
   }
-  const started=await spawnGame(id,plan.args);
-  return {status:started?(plan.strategy==='classic'?'arguments-sent':plan.strategy==='console-after-menu'?'menu-first':'manual'):'already-running'};
+  // WaW receives no startup arguments. Staging its match means copying
+  // a locally generated command; this never executes the command or simulates input.
+  return launchPlannedMatch(plan,spawnGame,value=>clipboard.writeText(value));
+ });
+ handle('prepare-match',async (id,mode,map,solo)=>{
+  const plan=matchPlan(id,mode,map,solo);
+  if(!plan.combinedCommand)throw Error('This client does not support the prepared match command.');
+  if(!await running(id))throw Error('Wait for the multiplayer process, then open the multiplayer menu.');
+  clipboard.writeText(plan.combinedCommand);return true;
  });
  handle('copy-match-command',(id,mode,map,solo,index)=>{
   const plan=matchPlan(id,mode,map,solo);
@@ -140,6 +151,7 @@ app.whenReady().then(async()=>{
  handle('monitors',()=>screen.getAllDisplays().map((d,i)=>({id:String(d.id),label:'Monitor '+(i+1)+' · '+d.size.width+' × '+d.size.height,selected:String(d.id)===monitorId})));
  handle('set-monitor',id=>{if(!screen.getAllDisplays().some(d=>String(d.id)===id))throw Error('Unknown monitor.');monitorId=id;settings.monitor=id;save();placeOverlay();});
  handle('overlay',state=>setOverlay(state));
+ ipcMain.on('overlay-prepare',event=>{authorize(event,overlay);if(overlayState.prepare&&main)main.webContents.send('overlay-prepare');});
  ipcMain.on('overlay-join',event=>{authorize(event,overlay);if(overlayState.ready&&main)main.webContents.send('overlay-join');});
  screen.on('display-removed',placeOverlay);screen.on('display-metrics-changed',placeOverlay);
  await createWindows();

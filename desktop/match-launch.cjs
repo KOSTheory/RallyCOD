@@ -5,7 +5,7 @@ function matchPlan(gameId,modeId,mapName,solo){
  if(typeof solo!=='boolean')throw Error('Invalid match scope.');
  const game=games.find(g=>g.id===gameId),mode=game?.modes.find(m=>m.id===modeId);
  if(!mode||!mode.maps.includes(mapName))throw Error('Invalid game, mode or map selection.');
- const plan={gameId,mode:mode.name,map:mapName,strategy:game.setup.strategy,menu:game.setup.menu,args:[],commands:[]};
+ const plan={gameId,mode:mode.name,map:mapName,strategy:game.setup.strategy,menu:game.setup.menu,args:[],commands:[],combinedCommand:null};
  if(['classic','console-after-menu'].includes(plan.strategy)){
   const modeCode=game.setup.modeCodes[modeId],mapCode=game.setup.mapCodes[mapName];
   if(typeof modeCode!=='string'||!/^[a-z0-9_]+$/.test(modeCode)||typeof mapCode!=='string'||!/^mp_[a-z0-9_]+$/.test(mapCode))throw Error('Missing local match mapping.');
@@ -15,7 +15,18 @@ function matchPlan(gameId,modeId,mapName,solo){
   // Keep its launch identical to the normal menu launch until verified in-game.
   if(plan.strategy==='classic')plan.args=['+set','dedicated','0','+set','net_ip',solo?'127.0.0.1':'localhost','+set','g_gametype',modeCode,'+map',mapCode];
   plan.commands=['/g_gametype '+modeCode,'/map '+mapCode];
+  // A single console line; the game parses the fixed separator, never the OS shell.
+  if(plan.strategy==='console-after-menu')plan.combinedCommand='/g_gametype '+modeCode+'; map '+mapCode;
  }
  return plan;
 }
-module.exports={matchPlan};
+// Called only after a locally initiated launch request is validated and approved.
+async function launchPlannedMatch(plan,spawnGame,copyText){
+ const started=await spawnGame(plan.gameId,plan.args);
+ if(plan.combinedCommand){
+  copyText(plan.combinedCommand);
+  return {status:started?'menu-first':'already-open',prepared:true};
+ }
+ return {status:started?(plan.strategy==='classic'?'arguments-sent':'manual'):'already-running'};
+}
+module.exports={matchPlan,launchPlannedMatch};
