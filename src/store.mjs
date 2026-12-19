@@ -25,6 +25,7 @@ export class Store {
     return {...p,level:1+Math.floor(p.xp/500),...totals,history};
   }
   commit(lobby) {
+    if(lobby.test===true)return; // Practice sessions must never award XP or enter match history.
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const r=lobby.result;

@@ -145,3 +145,63 @@ test('mixed installed manifests include only common expanded titles',()=>{
  try{p.act(0,'start');assert.deepEqual(p.c.snapshot(p.ids[0]).options,['waw']);assert.throws(()=>p.act(1,'vote',{choice:'aw'}),/available/);}
  finally{p.store.close();}
 });
+
+test('one-player practice session completes without saving results or awarding XP',()=>{
+ const store=new Store(':memory:'),c=new Coordinator(store),{id}=store.create('Practice'),other=store.create('Other').id;
+ const act=(type,p={})=>c.action(id,{type,...p});
+ try{
+  assert.throws(()=>act('create_test',{installed:[]}),/Configure/);
+  act('create_test',{installed:['bo2','waw']});
+  const l=c.find(id);assert.equal(l.test,true);assert.equal(l.phase,'vote_game');
+  assert.throws(()=>c.action(other,{type:'join',code:l.code,installed:['waw']}),/Lobby not found/);
+  act('vote',{choice:'waw'});act('vote',{choice:'tdm'});act('vote',{choice:'Castle'});
+  assert.equal(l.phase,'host_election');
+  act('offer',{volunteer:true,ping:0,upload:0});assert.equal(l.hostId,id);
+  assert.throws(()=>act('loaded'),/Wait/);
+  // Practice session must ignore a supplied endpoint and never dispatch it.
+  act('session_up',{value:'8.8.8.8:1234'});
+  assert.deepEqual(l.connection,{strategy:'test',value:'Solo practice'});
+  act('loaded');assert.equal(l.phase,'playing');
+  act('submit',{score:'75 - 60',winnerIds:[id]});assert.equal(l.phase,'pending_results');
+  act('confirm');assert.equal(l.phase,'complete');
+  assert.equal(store.profile(id).xp,0);assert.equal(store.profile(id).matches,0);assert.deepEqual(store.profile(id).history,[]);
+  // Defence in depth: a direct Store call must still ignore test sessions.
+  store.commit(l);assert.equal(store.profile(id).xp,0);
+  act('leave');assert.equal(c.find(id),undefined);
+ }finally{store.close();}
+});
+test('solo conversion is allowed only for the owner of a one-player waiting lobby',()=>{
+ const store=new Store(':memory:'),c=new Coordinator(store),{id}=store.create('Leader'),other=store.create('Friend').id;
+ try{
+  c.action(id,{type:'create',installed:['bo2'],test:true});
+  const l=c.find(id);assert.equal(l.test,false,'Normal create must ignore caller-supplied test flag');
+  assert.throws(()=>c.action(id,{type:'start'}),/At least two/);
+  c.action(other,{type:'join',code:l.code,installed:['bo2']});
+  assert.throws(()=>c.action(other,{type:'start_solo'}),/leader/);
+  assert.throws(()=>c.action(id,{type:'start_solo'}),/exactly one/);
+  c.action(other,{type:'leave'});
+  c.action(id,{type:'start_solo'});assert.equal(l.test,true);assert.equal(l.phase,'vote_game');
+  assert.throws(()=>c.action(other,{type:'join',code:l.code,installed:['bo2']}),/Lobby not found/);
+  c.action(id,{type:'cancel'});c.action(id,{type:'leave'});
+  assert.equal(store.profile(id).xp,0);
+ }finally{store.close();}
+});
+test('one WebSocket client can execute the entire solo practice flow',{timeout:10000},async()=>{
+ const app=createCoordinator({port:0,dbPath:':memory:'});const {port}=await app.listen();const c=client('ws://127.0.0.1:'+port+'/ws');
+ const phase=phase=>c.wait(m=>m.type==='state'&&m.lobby?.phase===phase);
+ try{
+   await c.open;c.send({type:'hello',name:'Practice'});
+   const hello=await c.wait(m=>m.type==='hello');
+   c.send({type:'create_test',installed:['bo3']});assert.equal((await phase('vote_game')).lobby.test,true);
+   c.send({type:'vote',choice:'bo3'});await phase('vote_mode');
+   c.send({type:'vote',choice:'tdm'});await phase('vote_map');
+   c.send({type:'vote',choice:'Combine'});await phase('host_election');
+   c.send({type:'offer',volunteer:true,ping:0,upload:0});await phase('handshake');
+   c.send({type:'session_up'});
+   await c.wait(m=>m.type==='state'&&m.lobby?.connection?.strategy==='test');
+   c.send({type:'loaded'});await phase('playing');
+   c.send({type:'submit',score:'75 - 60',winnerIds:[hello.id]});await phase('pending_results');
+   c.send({type:'confirm'});const completed=await phase('complete');
+   assert.equal(completed.profile.xp,0);assert.equal(completed.profile.matches,0);
+ }finally{c.ws.close();await app.close();}
+});

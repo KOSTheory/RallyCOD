@@ -7,7 +7,7 @@ const canonicalUrl=value=>api&&value==='ws://localhost:4317/ws'?defaultUrl:value
 const savedUrl=localStorage.getItem('rally-server')||defaultUrl;
 let url=canonicalUrl(savedUrl),tokenKey=()=> 'rally-token:'+url;
 if(savedUrl!==url&&!localStorage.getItem(tokenKey())&&localStorage.getItem('rally-token:'+savedUrl))localStorage.setItem(tokenKey(),localStorage.getItem('rally-token:'+savedUrl));
-let token=localStorage.getItem(tokenKey()),socket,profile=null,lobby=null,games=[],installations={},demoInstalled=[],running=false,view='lobby',processTimer,overlaySignature='',connectionEpoch=0;
+let token=localStorage.getItem(tokenKey()),socket,profile=null,lobby=null,games=[],installations={},demoInstalled=[],running=false,view='lobby',processTimer,overlaySignature='',connectionEpoch=0,simulatedSoloId=null;
 const game=id=>games.find(g=>g.id===id);
 const installed=()=>api?Object.keys(installations):demoInstalled;
 const showNotice=(text,success=false)=>{$('notice').hidden=false;$('notice').classList.toggle('success',success);$('notice').textContent=text};
@@ -48,6 +48,7 @@ async function connect(name){
      if(m.type==='error'){failed=true;showNotice(m.message);if(!authenticated){clearTimeout(timeout);connectButton(false);}}
      if(m.type==='state'){
        authenticated=true;clearTimeout(timeout);connectButton(false);
+       if(lobby?.id!==m.lobby?.id){running=false;simulatedSoloId=null;}
        profile=m.profile;lobby=m.lobby;connectionStatus('Connected · '+profile.name,true);
        $('signin').hidden=true;$('workspace').hidden=false;render();checkProcess();
      }
@@ -124,26 +125,39 @@ function renderLobby(){
  const root=$('lobbyContent');
  if(!lobby){
    $('lobbyBadge').textContent='No active lobby';
-   root.innerHTML='<div class="panel"><h2>Start a private session</h2><p>Share a private lobby code with friends. Voting only includes games installed by every player.</p><div class="actions">'+formButton('Create lobby','create',!installed().length)+formButton('Manage installations','games',false,'subtle')+'</div>'+(installed().length?'':'<p class="muted">Configure one or more game installations first.</p>')+'</div><div class="panel"><h2>Join your friends</h2><form id="joinForm"><label for="code">Lobby code</label><div class="row"><input id="code" required maxlength="10" placeholder="Enter 10-character code"><button '+(installed().length?'':'disabled')+'>Join lobby</button></div></form></div>';
+   root.innerHTML='<div class="panel"><h2>Start a private session</h2><p>Share a private lobby code with friends. Voting only includes games installed by every player.</p><div class="actions">'+formButton('Create lobby','create',!installed().length)+formButton('Manage installations','games',false,'subtle')+'</div>'+(installed().length?'':'<p class="muted">Configure one or more game installations first.</p>')+'</div><div class="panel"><h2>Solo test</h2><p>Try the complete lobby workflow on your own, using a real game launch or simulation. No XP or match history is recorded.</p>'+formButton('Start solo test','create_test',!installed().length)+'</div><div class="panel"><h2>Join your friends</h2><form id="joinForm"><label for="code">Lobby code</label><div class="row"><input id="code" required maxlength="10" placeholder="Enter 10-character code"><button '+(installed().length?'':'disabled')+'>Join lobby</button></div></form></div>';
    $('joinForm').onsubmit=e=>{e.preventDefault();send('join',{code:$('code').value,installed:installed()});};
    return;
  }
- const l=lobby, isOwner=l.ownerId===profile.id,isHost=l.hostId===profile.id,self=l.players.find(p=>p.id===profile.id),g=game(l.game);
- $('lobbyBadge').textContent='Private · '+l.players.length+'/8';
+ const l=lobby, solo=l.test===true, isOwner=l.ownerId===profile.id,isHost=l.hostId===profile.id,self=l.players.find(p=>p.id===profile.id),g=game(l.game);
+ $('lobbyBadge').textContent=solo?'Solo test · 1/1':'Private · '+l.players.length+'/8';
  const active=stages.findIndex(x=>x[0]===l.phase);
  let html='<div class="steps">'+stages.map(([id,name],i)=>'<div class="step '+(i===active?'active':i<active?'done':'')+'">'+name+'</div>').join('')+'</div>';
+ if(solo)html+='<div class="callout solo-banner"><strong>Solo test session</strong> · Practice only; no XP or match history.</div>';
  if(g)html+='<div class="callout"><strong>'+escapeHtml(g.short)+'</strong>'+ (l.mode?' · '+escapeHtml(g.modes.find(m=>m.id===l.mode).name):'')+(l.map?' · '+escapeHtml(l.map):'')+'</div>';
  if(l.phase==='queue'){
   const common=games.filter(g=>l.players.every(p=>p.installed.includes(g.id)));
-  html+='<div class="panel"><h2>Waiting for your party</h2><p>Give this code only to people you trust.</p><div class="row"><span class="code">'+l.code+'</span>'+formButton('Copy code','copycode',false,'subtle')+'</div><h3>Common installations</h3><p>'+escapeHtml(common.map(x=>x.short).join(' · ')||'No common titles')+'</p><div class="actions">'+(isOwner?formButton('Start voting','start',l.players.length<2||!common.length):'')+formButton('Leave lobby','leave',false,'subtle')+'</div></div>';
+  html+='<div class="panel"><h2>Waiting for your party</h2><p>Give this code only to people you trust.</p><div class="row"><span class="code">'+l.code+'</span>'+formButton('Copy code','copycode',false,'subtle')+'</div><h3>Common installations</h3><p>'+escapeHtml(common.map(x=>x.short).join(' · ')||'No common titles')+'</p><div class="actions">'+(isOwner?formButton('Start voting','start',l.players.length<2||!common.length)+(l.players.length===1?formButton('Start solo test','start_solo',!common.length,'subtle'):''):'')+formButton('Leave lobby','leave',false,'subtle')+'</div></div>';
  } else if(l.phase.startsWith('vote_')){
   const labels={vote_game:'Choose a game',vote_mode:'Choose a mode',vote_map:'Choose a map'};
-  html+='<div class="panel"><h2>'+labels[l.phase]+'</h2><p>'+Object.keys(l.votes).length+' of '+l.players.length+' voted. Voting closes when everyone has voted; ties follow registry order.</p><div class="cards">'+l.options.map(o=>{
+  html+='<div class="panel"><h2>'+labels[l.phase]+'</h2><p>'+(solo?'Choose an option to continue.':Object.keys(l.votes).length+' of '+l.players.length+' voted. Voting closes when everyone has voted; ties follow registry order.')+'</p><div class="cards">'+l.options.map(o=>{
     const title=l.phase==='vote_game'?game(o).title:l.phase==='vote_mode'?g.modes.find(m=>m.id===o).name:o;
-    return formButton(title+' · '+Object.values(l.votes).filter(x=>x===o).length+' votes','vote:'+o,false,'choice '+(l.votes[profile.id]===o?'selected':''));
+    return formButton(solo?title:title+' · '+Object.values(l.votes).filter(x=>x===o).length+' votes','vote:'+o,false,'choice '+(l.votes[profile.id]===o?'selected':''));
   }).join('')+'</div></div>';
+ } else if(l.phase==='host_election'&&solo){
+  html+='<div class="panel"><h2>Host your solo test</h2><p>No other players are involved. Continue to test the local launch and ready-check workflow.</p>'+formButton('Host solo test','solo-host')+'</div>';
  } else if(l.phase==='host_election'){
   html+='<div class="panel"><h2>Host election</h2><p>Volunteer to host if you can. Lowest reported ping wins, with highest upload as a tiebreaker.</p><p>'+l.players.filter(p=>p.offer).length+' of '+l.players.length+' responded.</p><form id="offerForm"><div class="row"><div><label for="ping">Ping (ms)</label><input id="ping" type="number" min="0" max="2000" required value="30"></div><div><label for="upload">Upload (Mbps)</label><input id="upload" type="number" min="0" max="10000" required value="10"></div></div><div class="actions"><button>Volunteer</button>'+formButton('Pass','pass',false,'subtle')+'</div></form>'+(self.offer?'<p class="muted">Response recorded. You may update it until election completes.</p>':'')+(l.players.every(p=>p.offer&&!p.offer.volunteer)?'<p class="danger">At least one player must volunteer.</p>':'')+'</div>';
+ }else if(l.phase==='handshake'&&solo){
+  const simulated=simulatedSoloId===l.id;
+  html+='<div class="panel"><h2>Test the game launch</h2><p>Launch the game for a real process and overlay test, or simulate readiness to test just Rally. You do not need to create an in-game lobby or enter a server address.</p><div class="actions">'+
+    (api?formButton('Launch '+g.short,'launch',running||!installed().includes(g.id)):'' )+
+    formButton(simulated?'Simulated game ready':'Simulate game ready','solo-simulate',simulated||running,'subtle')+
+    (simulated&&api?formButton('Use real game instead','solo-real',false,'subtle'):'')+
+    '<span class="muted">'+(simulated?'Simulated readiness':running?'Real game detected':'Waiting for game process')+'</span></div>';
+  if(!l.connection)html+='<div class="actions">'+formButton('Mark test session ready','solo-session-up',!running)+'</div>';
+  else html+='<div class="callout">Local practice session ready. No game-server connection will be made.</div>'+formButton(self.loaded?'Ready ✓':"I’m Loaded / Continue Test",'loaded',!running||self.loaded);
+  html+='</div>';
  }else if(l.phase==='handshake'){
   html+='<div class="panel"><h2>'+ (isHost?'Prepare the session':'Launch your game')+'</h2><p>'+ (isHost?'Launch the game and manually set up the selected lobby.':'Host: '+escapeHtml(l.players.find(p=>p.id===l.hostId)?.name))+'</p><div class="actions">'+formButton(api?'Launch '+g.short:'Simulate running game','launch',running||!installed().includes(g.id))+'<span class="muted">'+(running?'Game detected':api?'Waiting for game process':'Waiting for simulation')+'</span></div>';
   if(isHost&&!l.connection)html+='<form id="upForm"><label for="hostValue">'+(g.connection==='clipboard'?'Private server IPv4:port':'Your invite display name')+'</label><input id="hostValue" required placeholder="'+(g.connection==='clipboard'?'192.168.1.10:28960':'Host display name')+'"><div class="actions"><button '+(!running?'disabled':'')+'>Session is up</button></div></form>';
@@ -153,16 +167,17 @@ function renderLobby(){
   }
   html+='<p class="muted">'+l.players.filter(p=>p.loaded).length+' of '+l.players.length+' confirmed loaded.</p></div>';
  } else if(l.phase==='playing'||l.phase==='pending_results'){
-  html+='<div class="panel"><h2>'+(l.phase==='playing'?'Session in progress':'Confirm match results')+'</h2><p>'+(l.phase==='playing'?'Play in your game. Return here at the end of the match.':'Results remain pending until a strict majority of the original lobby confirms them.')+'</p>';
+  html+='<div class="panel"><h2>'+(l.phase==='playing'?(solo?'Solo test in progress':'Session in progress'):(solo?'Confirm test results':'Confirm match results'))+'</h2><p>'+(solo?'Enter any practice score and confirm it to finish. Nothing is saved to your profile.':l.phase==='playing'?'Play in your game. Return here at the end of the match.':'Results remain pending until a strict majority of the original lobby confirms them.')+'</p>';
   if(l.result){
     const winners=l.players.filter(p=>l.result.winnerIds.includes(p.id)).map(p=>p.name);
-    html+='<div class="callout">Score: '+escapeHtml(l.result.score)+' · Winners: '+escapeHtml(winners.join(', ')||'Draw')+'</div><p>'+l.confirmed.length+' / '+l.requiredConfirmations+' confirmations required</p>'+formButton(l.confirmed.includes(profile.id)?'Confirmed ✓':'Confirm results','confirm',l.confirmed.includes(profile.id));
+    html+='<div class="callout">Score: '+escapeHtml(l.result.score)+' · Winners: '+escapeHtml(winners.join(', ')||'Draw')+'</div><p>'+l.confirmed.length+' / '+l.requiredConfirmations+' confirmations required</p>'+formButton(l.confirmed.includes(profile.id)?'Confirmed ✓':solo?'Confirm test results':'Confirm results','confirm',l.confirmed.includes(profile.id));
   }
   if(isHost) html+='<form id="resultsForm"><h3>'+(l.result?'Correct results (resets confirmations)':'Enter final score')+'</h3><label for="score">Score (e.g. 75 - 60)</label><input id="score" required placeholder="75 - 60" value="'+escapeHtml(l.result?.score||'')+'"><h3>Winning players (none = draw)</h3>'+l.players.map(p=>'<label class="check"><input name="winner" type="checkbox" value="'+p.id+'" '+(l.result?.winnerIds.includes(p.id)?'checked':'')+'>'+escapeHtml(p.name)+'</label>').join('')+'<button>'+ (l.result?'Update result':'Submit for confirmation')+'</button></form>';
   html+='</div>';
- }else if(l.phase==='complete')html+='<div class="panel"><h2>Session complete</h2><p>Results were confirmed and global XP was awarded. Your match is saved in your history.</p><div class="actions">'+formButton('View profile','profile')+formButton('Leave lobby','leave',false,'subtle')+'</div></div>';
+ }else if(l.phase==='complete'&&solo)html+='<div class="panel"><h2>Solo test complete</h2><p>Test workflow completed successfully. No XP was awarded and no match was saved to history.</p><div class="actions">'+formButton('Finish test','leave')+'</div></div>';
+ else if(l.phase==='complete')html+='<div class="panel"><h2>Session complete</h2><p>Results were confirmed and global XP was awarded. Your match is saved in your history.</p><div class="actions">'+formButton('View profile','profile')+formButton('Leave lobby','leave',false,'subtle')+'</div></div>';
  else html+='<div class="panel"><h2>Session cancelled</h2><p>No XP was awarded.</p>'+formButton('Leave lobby','leave')+'</div>';
- if(isOwner&&!['queue','complete','cancelled'].includes(l.phase))html+='<div class="actions">'+formButton('Cancel session','cancel',false,'subtle danger')+'</div>';
+ if(isOwner&&!['queue','complete','cancelled'].includes(l.phase))html+='<div class="actions">'+formButton(solo?'Cancel test':'Cancel session','cancel',false,'subtle danger')+'</div>';
  // Preserve locally edited form inputs when a teammate's state change arrives.
  const values=[...root.querySelectorAll('input')].map(el=>({id:el.id,name:el.name,value:el.value,checked:el.checked,type:el.type}));
  const previousPhase=root.dataset.phase;root.innerHTML=html;root.dataset.phase=l.phase;
@@ -175,12 +190,16 @@ function renderLobby(){
 }
 async function checkProcess(){
  if(!api)return;
- const active=socket?.readyState===WebSocket.OPEN&&lobby?.phase==='handshake', selected=lobby?.game;
+ const active=socket?.readyState===WebSocket.OPEN&&lobby?.phase==='handshake', selected=lobby?.game,lobbyId=lobby?.id;
  let detected=false;
- if(active&&selected){try{detected=await api.running(selected);}catch{detected=false;}}
+ if(active&&selected&&!(lobby?.test&&simulatedSoloId===lobbyId)){try{detected=await api.running(selected);}catch{detected=false;}}
+ // A process lookup can finish after a session changes. Ignore stale results.
+ if(lobby?.id!==lobbyId||active!==(socket?.readyState===WebSocket.OPEN&&lobby?.phase==='handshake'))return;
+ const simulated=!!(active&&lobby?.test&&simulatedSoloId===lobbyId);
+ detected=!!(detected||simulated);
  if(detected!==running){running=detected;if(profile)renderLobby();}
  const ready=!!(active&&running&&lobby?.connection&&!lobby.players.find(p=>p.id===profile.id)?.loaded);
- const state={visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection};
+ const state={visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated};
  const signature=JSON.stringify(state);
  if(signature!==overlaySignature){overlaySignature=signature;try{await api.overlay(state);}catch{}}
 }
@@ -195,14 +214,20 @@ async function doAction(action){
   else {demoInstalled=demoInstalled.includes(arg)?demoInstalled.filter(x=>x!==arg):[...demoInstalled,arg];localStorage.setItem('rally-demo',JSON.stringify(demoInstalled));}
   if(lobby?.phase==='queue')send('manifest',{installed:installed()});render();return;
  }
- if(type==='create'){running=false;send('create',{installed:installed()});}
+ if(type==='create'||type==='create_test'){running=false;simulatedSoloId=null;send(type,{installed:installed()});}
+ else if(type==='solo-host'){if(lobby?.test)send('offer',{volunteer:true,ping:0,upload:0});}
+ else if(type==='solo-simulate'){if(lobby?.test&&lobby.phase==='handshake'){simulatedSoloId=lobby.id;running=true;renderLobby();checkProcess();}}
+ else if(type==='solo-real'){if(lobby?.test){simulatedSoloId=null;running=false;renderLobby();checkProcess();}}
+ else if(type==='solo-session-up'){if(lobby?.test&&running)send('session_up');}
  else if(type==='vote')send('vote',{choice:arg});
  else if(type==='pass')send('offer',{volunteer:false});
  else if(type==='copycode'){if(api)await api.copyCode(lobby.code);else await navigator.clipboard.writeText(lobby.code);showNotice('Lobby code copied.',true);}
  else if(type==='launch'){if(api){await api.launch(lobby.game);showNotice('Game launch requested.',true);}else{running=true;renderLobby();}}
  else if(type==='loaded'){
    if(!lobby?.connection||!running)return;
-   if(api&&!await api.running(lobby.game))throw Error('The game process is no longer running.');
+   const target=lobby.id;
+   if(api&&!(lobby.test&&simulatedSoloId===target)&&!await api.running(lobby.game))throw Error('The game process is no longer running.');
+   if(lobby?.id!==target||lobby.phase!=='handshake')return;
    const c=lobby.connection;
    if(c.strategy==='clipboard'&&lobby.hostId!==profile.id){
      if(api)await api.copyConnection(c.value);
@@ -211,8 +236,8 @@ async function doAction(action){
    }else if(lobby.hostId!==profile.id)showNotice('Accept the in-game invite from '+c.value+'.',true);
    send('loaded');
  }
- else if(type==='cancel'){if(confirm('Cancel this session for everyone?'))send('cancel');}
- else if(type==='leave'){running=false;send('leave');}
+ else if(type==='cancel'){if(confirm(lobby?.test?'Cancel this solo test?':'Cancel this session for everyone?'))send('cancel');}
+ else if(type==='leave'){running=false;simulatedSoloId=null;send('leave');}
  else send(type);
  }catch(error){showNotice(error.message||String(error));}
 }
@@ -225,7 +250,7 @@ function selectCoordinator(value){
  if(!['ws:','wss:'].includes(parsed.protocol)||parsed.pathname!=='/ws'||parsed.username||parsed.password||parsed.search||parsed.hash)throw Error('Use a trusted ws:// or wss:// address ending in /ws.');
  if(parsed.protocol==='ws:'&&!['127.0.0.1','localhost','[::1]'].includes(parsed.hostname)&&!confirm('Unencrypted connection: only continue on a trusted private network.'))return;
  disconnectCurrent();url=canonicalUrl(parsed.href);$('server').value=url;localStorage.setItem('rally-server',url);
- token=localStorage.getItem(tokenKey());profile=lobby=null;running=false;$('workspace').hidden=true;$('signin').hidden=false;hideNotice();
+ token=localStorage.getItem(tokenKey());profile=lobby=null;running=false;simulatedSoloId=null;$('workspace').hidden=true;$('signin').hidden=false;hideNotice();
  if(token)connect();
  else if(localMode()){prepareLocal();$('name').focus();}
  else $('name').focus();

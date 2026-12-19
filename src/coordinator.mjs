@@ -22,16 +22,19 @@ export class Coordinator {
     };
     const member=installed=>({id,name:this.store.profile(id).name,installed,offer:null,loaded:false});
     switch(msg.type){
-      case 'create': {
+      case 'create':
+      case 'create_test': {
         required(!l,'Leave the current lobby first.');const installed=manifest();
+        const test=msg.type==='create_test';
+        required(!test||installed.length>0,'Configure at least one installed game first.');
         let code;do{code=randomBytes(5).toString('hex').toUpperCase();}while(this.lobbies.has(code));
-        l={id:randomUUID(),code,ownerId:id,phase:'queue',players:[member(installed)],votes:{},game:null,mode:null,map:null,hostId:null,connection:null,result:null,confirmed:[]};
+        l={id:randomUUID(),code,ownerId:id,test,phase:test?'vote_game':'queue',players:[member(installed)],votes:{},game:null,mode:null,map:null,hostId:null,connection:null,result:null,confirmed:[]};
         this.lobbies.set(code,l);this.memberships.set(id,code);return;
       }
       case 'join': {
         required(!l,'Leave the current lobby first.');const installed=manifest();
         required(typeof msg.code==='string','Enter a lobby code.');
-        l=this.lobbies.get(msg.code.trim().toUpperCase());required(l&&l.phase==='queue','Lobby not found or already started.');
+        l=this.lobbies.get(msg.code.trim().toUpperCase());required(l&&!l.test&&l.phase==='queue','Lobby not found or already started.');
         required(l.players.length<8,'Lobby is full.');l.players.push(member(installed));this.memberships.set(id,l.code);return;
       }
       default: required(l,'Join or create a lobby first.');
@@ -46,6 +49,12 @@ export class Coordinator {
         return;
       }
       case 'cancel': owner();required(!['complete','cancelled'].includes(l.phase),'Session already ended.');l.phase='cancelled';return;
+      case 'start_solo': {
+        owner();phase('queue');
+        required(l.players.length===1,'Solo testing requires exactly one player. Leave your party first.');
+        required(player().installed.length>0,'Configure at least one installed game first.');
+        l.test=true;l.phase='vote_game';return;
+      }
       case 'start': owner();phase('queue');required(l.players.length>=2,'At least two players are required.');
         l.phase='vote_game';if(!optionsFor(l).length){l.phase='queue';throw Error('No installed game is common to the entire lobby.');}return;
       case 'vote': {
@@ -71,6 +80,7 @@ export class Coordinator {
       }
       case 'session_up': {
         phase('handshake');host();required(!l.connection,'Session details are already locked.');
+        if(l.test){l.connection={strategy:'test',value:'Solo practice'};return;}
         const strategy=gameById(l.game).connection;
         l.connection={strategy,value:strategy==='clipboard'?endpoint(msg.value):invitation(msg.value)};return;
       }
@@ -87,7 +97,7 @@ export class Coordinator {
       case 'confirm': {
         phase('pending_results');required(!l.confirmed.includes(id),'You already confirmed.');
         const confirmed=[...l.confirmed,id];
-        if(confirmed.length>l.players.length/2){this.store.commit(l);l.phase='complete';}
+        if(confirmed.length>l.players.length/2){if(!l.test)this.store.commit(l);l.phase='complete';}
         l.confirmed=confirmed;return;
       }
       default: throw Error('Unknown request.');

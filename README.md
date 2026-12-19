@@ -1,4 +1,4 @@
-# RallyCOD — Private Multiplayer Coordinator (0.1.4)
+# RallyCOD — Private Multiplayer Coordinator (0.1.5)
 
 **Rally** is a provisional interface name for the project. This is an original launcher and private session coordinator, not a game or an engine merger. This public repository contains only the application source, general setup instructions, and automated tests.
 
@@ -68,7 +68,7 @@ Use the same exact folder path as before if you want to preserve the existing El
 
 #### Publishing newer builds
 
-Update the stable semantic version in `package.json` (for example `0.1.5`), update the displayed fallback version in the HTML and release notes, run `npm test`, then commit and push to `main`. The updater discovers versions on the branch; it will not install commits that have no version increase. Do not force-push the release branch. Keep local databases, credentials, installer files, and developer notes out of Git. The update preferences and download/launch state are locally ignored under `.rally-updates/`. When a reproducible npm lockfile is ready, it should be reviewed and committed intentionally (the current source ignores generated local lockfiles).
+Update the stable semantic version in `package.json` (for example `0.1.6`), update the displayed fallback version in the HTML and release notes, run `npm test`, then commit and push to `main`. The updater discovers versions on the branch; it will not install commits that have no version increase. Do not force-push the release branch. Keep local databases, credentials, installer files, and developer notes out of Git. The update preferences and download/launch state are locally ignored under `.rally-updates/`. When a reproducible npm lockfile is ready, it should be reviewed and committed intentionally (the current source ignores generated local lockfiles).
 
 ### Coordinator startup
 
@@ -89,7 +89,19 @@ For browser-only testing, explicitly run `npm start` and keep that terminal open
 
 The desktop uses Electron with an isolated preload and a local, bundled frontend; renderer code cannot run arbitrary OS commands. The coordinator is a Node.js WebSocket service with SQLite persistence. Electron is an implementation choice for this first increment rather than Tauri, which can be reconsidered after the handshake works reliably.
 
-### First test: two simulated players on one computer
+### Solo test (v0.1.5)
+
+You do not need another player to exercise the complete Rally lobby workflow. Configure at least one game under **Game installations** (or simulate an installation in the browser preview).
+
+1. Select **Start solo test** on Session lobby. If you already created a private lobby and are on **Waiting for your party**, use the same button there while you are its only player.
+2. Choose your game, mode and map. Each choice advances immediately. Select **Host solo test**.
+3. Select **Launch [game]** to test the real local executable, or **Simulate game ready** to test just Rally without opening a game. If you launched normally through Steam, Rally also checks for its running process.
+4. Select **Mark test session ready**, then **I'm Loaded / Continue Test** in the launcher or desktop overlay. There is no need to create an in-game session or provide an endpoint.
+5. Enter a practice score, submit it, confirm results, then select **Finish test**.
+
+A solo test is labeled throughout the flow, cannot be joined by another player and does not award XP or write a match to history. The normal private multiplayer lobby still requires at least two players. Simulated readiness tests Rally's interface, not actual game launch, connection or multiplayer compatibility. A real launch can validate local process detection and overlay behavior, but does not validate remote multiplayer or automatically play a match.
+
+### Two simulated players on one computer
 
 1. Open the coordinator page in two separate browser profiles (e.g., normal window plus private/incognito window). Use distinct display names.
 2. In both, open Game installations and simulate the CoD 4 installation. These are **browser-only simulations**, not ownership claims or detected files.
@@ -175,7 +187,7 @@ Clients have opaque local profile tokens; server stores token hashes. The databa
 npm test
 ```
 
-Twenty-six automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, Electron package preflight, plus multiplayer voting and confirmed results for WaW, AW, BO3 and BO2. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
+Twenty-nine automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, Electron package preflight, multiplayer voting and confirmed results for WaW, AW, BO3 and BO2, plus the entire solo practice flow (including one WebSocket client), solo conversion permissions and isolation from persistent XP/history. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
 
 The optional browser smoke test requires Playwright's own Chromium installation:
 
@@ -184,7 +196,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-This script is included but was not successfully run in the supplied environment: its Chromium launcher existed without the actual browser binary. Electron was also unavailable in that environment. No installer or compiled Windows executable is included yet.
+The script covers both the two-player and simulated solo workflows, but was not successfully run in the supplied environment: its Chromium launcher existed without the actual browser binary. Electron was also unavailable in that environment. No installer or compiled Windows executable is included yet.
 
 ## Next development milestones
 

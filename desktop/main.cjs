@@ -54,7 +54,7 @@ function placeOverlay(){
  overlay.setBounds({x:d.workArea.x+Math.round((d.workArea.width-w)/2),y:d.workArea.y+12,width:w,height:h});
 }
 function setOverlay(state){
- overlayState={visible:state?.visible===true,ready:state?.ready===true,game:games.find(g=>g.short===state?.game)?.short||'',sessionUp:state?.sessionUp===true};
+ overlayState={visible:state?.visible===true,ready:state?.ready===true,game:games.find(g=>g.short===state?.game)?.short||'',sessionUp:state?.sessionUp===true,test:state?.test===true,simulated:state?.test===true&&state?.simulated===true};
  if(!overlay)return;
  if(overlayState.visible){
    placeOverlay();overlay.webContents.send('overlay-state',overlayState);

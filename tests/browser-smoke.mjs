@@ -41,6 +41,29 @@ try{
  await a.getByRole('button',{name:'View profile'}).click();
  await a.getByText('Level 1 · 150 total XP').waitFor();
  await b.getByRole('button',{name:'Global profile'}).click();await b.getByText('Level 1 · 100 total XP').waitFor();
+ // Practice mode: convert a waiting private lobby, then exercise the same UI with no peer.
+ await a.getByRole('button',{name:'Session lobby'}).click();
+ await a.getByRole('button',{name:'Leave lobby'}).click();
+ await a.getByRole('button',{name:'Create lobby'}).click();
+ await a.getByRole('heading',{name:'Waiting for your party'}).waitFor();
+ await a.getByRole('button',{name:'Start solo test'}).click();
+ for(const text of ['Call of Duty 4: Modern Warfare','Team Deathmatch','Crash']){
+   await a.getByRole('button',{name:text,exact:true}).click();
+ }
+ await a.getByRole('button',{name:'Host solo test'}).click();
+ await a.getByRole('button',{name:'Simulate game ready'}).click();
+ await a.getByRole('button',{name:'Mark test session ready'}).click();
+ await a.getByRole('button',{name:'I’m Loaded / Continue Test'}).click();
+ await a.getByRole('heading',{name:'Solo test in progress'}).waitFor();
+ await a.getByLabel('Score (e.g. 75 - 60)').fill('75 - 60');
+ await a.getByRole('checkbox',{name:'Alpha'}).check();
+ await a.getByRole('button',{name:'Submit for confirmation'}).click();
+ await a.getByRole('button',{name:'Confirm test results'}).click();
+ await a.getByRole('heading',{name:'Solo test complete'}).waitFor();
+ await a.getByRole('button',{name:'Finish test'}).click();
+ await a.getByRole('heading',{name:'Solo test',exact:true}).waitFor();
+ await a.getByRole('button',{name:'Global profile'}).click();
+ await a.getByText('Level 1 · 150 total XP').waitFor();
  if(errors.length)throw Error(errors.join('\n'));
- console.log('Browser smoke: two independent browser profiles completed the full session and saved XP.');
+ console.log('Browser smoke: two independent browser profiles completed a real coordinator session; a solo practice session did not award additional XP.');
 }finally{await browser.close();await app.close();}
