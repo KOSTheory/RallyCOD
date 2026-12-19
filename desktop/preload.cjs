@@ -1,0 +1,22 @@
+const {contextBridge,ipcRenderer}=require('electron');
+contextBridge.exposeInMainWorld('rallyDesktop',{
+ ensureCoordinator:()=>ipcRenderer.invoke('ensure-coordinator'),
+ updateStatus:()=>ipcRenderer.invoke('update-status'),
+ updateCheck:()=>ipcRenderer.invoke('update-check'),
+ updateTrust:()=>ipcRenderer.invoke('update-trust'),
+ updateAuto:value=>ipcRenderer.invoke('update-auto',value),
+ updateSchedule:()=>ipcRenderer.invoke('update-schedule'),
+ updateUnschedule:()=>ipcRenderer.invoke('update-unschedule'),
+ games:()=>ipcRenderer.invoke('games'),
+ installations:()=>ipcRenderer.invoke('installations'),
+ choose:id=>ipcRenderer.invoke('choose',id),
+ remove:id=>ipcRenderer.invoke('remove',id),
+ running:id=>ipcRenderer.invoke('running',id),
+ launch:id=>ipcRenderer.invoke('launch',id),
+ copyConnection:value=>ipcRenderer.invoke('copy-connection',value),
+ copyCode:value=>ipcRenderer.invoke('copy-code',value),
+ monitors:()=>ipcRenderer.invoke('monitors'),
+ setMonitor:id=>ipcRenderer.invoke('set-monitor',id),
+ overlay:state=>ipcRenderer.invoke('overlay',state),
+ onJoin:callback=>ipcRenderer.on('overlay-join',()=>callback())
+});

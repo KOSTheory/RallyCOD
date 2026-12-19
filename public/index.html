@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'"><title>Rally | Classic Multiplayer</title><link rel="stylesheet" href="styles.css"><script defer src="app.js"></script></head>
+<body>
+<header class="top"><a class="brand" href="#home"><span class="mark">R</span><span>RALLY<span class="subtitle">Classic multiplayer coordinator</span></span></a><div class="connection"><span id="statusDot"></span><span id="status">Disconnected</span></div><button class="subtle" id="updatesButton" hidden>Updates</button><button class="subtle" id="settingsButton">Connection settings</button></header>
+<div class="layout">
+<aside><div class="section-label">WORKSPACE</div><button class="nav active" data-view="lobby">▦ &nbsp; Session lobby</button><button class="nav" data-view="games">▤ &nbsp; Game installations</button><button class="nav" data-view="profile">◎ &nbsp; Global profile</button>
+<div class="aside-footer"><div class="section-label">PRIVATE PLAY</div><p>Games run separately through your own local installations. Rally coordinates your group, not game traffic.</p></div></aside>
+<main><div id="notice" hidden role="status"></div><section id="signin" class="panel auth"><h1>Set up your profile</h1><p>Create a local coordinator identity. No game account credentials are needed.</p><form id="signForm"><label for="name">Display name</label><input id="name" maxlength="40" required placeholder="Your player name"><button type="submit">Connect</button></form><p id="identityHelp" class="muted"></p></section>
+<section id="settings" class="panel" hidden><h2>Connection settings</h2><label for="server">Coordinator WebSocket URL</label><input id="server" type="url"><div class="actions"><button id="saveServer">Connect to coordinator</button><button id="useLocal" class="subtle" hidden>Use local coordinator</button></div><p class="muted">The desktop starts its default local coordinator automatically. Use a shared address only if you trust its operator.</p><div id="desktopSettings" hidden><label for="monitor">Overlay monitor</label><select id="monitor"></select></div></section>
+<section id="updatesPanel" class="panel" hidden>
+<div class="row"><div class="update-heading"><h2>Software updates</h2><p class="muted">Check your trusted Git release branch for newer builds.</p></div><span class="pill" id="installedVersion">Installed build</span></div>
+<div class="update-source"><label>Update source</label><strong id="updateSource">Not configured</strong><p class="muted" id="updateBranch"></p></div>
+<div class="callout" id="updateStatus" role="status">Loading update settings…</div>
+<div id="updateDetails" class="muted"></div>
+<div class="actions"><button id="trustSource" hidden>Trust repository</button><button id="checkUpdates" hidden>Check for updates</button><button id="scheduleUpdate" hidden>Install on next launch</button><button id="cancelUpdate" class="subtle" hidden>Cancel queued update</button></div>
+<label class="check" id="autoUpdateRow" hidden><input type="checkbox" id="autoUpdates">Automatically install newer builds on launch</label>
+<p class="muted" id="updateHelp">Updates are applied before the desktop opens, not during a session. Local settings and the match database are not replaced.</p>
+</section><div id="workspace" hidden>
+<section id="lobbyView"><div class="page-heading"><div><div class="eyebrow">MULTIPLAYER</div><h1>Session lobby</h1><p>Get your party together and pick what to play.</p></div><div class="pill" id="lobbyBadge">No active lobby</div></div>
+<div id="lobbyContent"></div></section>
+<section id="gamesView" hidden><div class="page-heading"><div><div class="eyebrow">LIBRARY</div><h1>Game installations</h1><p>Set up the games available for session voting.</p></div></div><div id="gameNotice" class="callout"></div><div id="gameCards" class="cards"></div></section>
+<section id="profileView" hidden><div class="page-heading"><div><div class="eyebrow">PROGRESSION</div><h1>Global profile</h1><p>Track confirmed matches across your games.</p></div></div><div id="profileContent"></div></section>
+</div></main>
+<aside class="right" id="roster"><div class="section-label">PARTY</div><h3>Session members</h3><div id="players"><p class="muted">Create or join a private lobby to see your party.</p></div><div class="security"><strong>Play with trusted hosts.</strong><p>Legacy multiplayer clients may expose security vulnerabilities. Only connect to friends and trusted private servers.</p></div></aside>
+</div><footer><span>RALLY / <span id="buildLabel">DEVELOPMENT BUILD 0.1.2</span></span><span id="environment">Browser preview</span></footer>
+</body></html>

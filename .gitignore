@@ -1,0 +1,15 @@
+node_modules/
+launcher.sqlite*
+*.log
+dist/
+
+# Local updater preferences, generated lockfile, and private runtime data
+.rally-updates/
+package-lock.json
+installations.json
+.env
+.env.*
+
+# Private project notes and local test logs
+docs/original-specification.md
+docs/test-results.txt

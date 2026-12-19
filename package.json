@@ -1,0 +1,29 @@
+{
+  "name": "cod-games-launcher",
+  "version": "0.1.2",
+  "private": true,
+  "description": "Private, human-in-the-loop multiplayer session coordinator for locally installed classic games",
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "desktop": "node scripts/launch.cjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node tests/browser-smoke.mjs",
+    "update:check": "node scripts/check-update.cjs"
+  },
+  "dependencies": {
+    "faye-websocket": "0.11.4"
+  },
+  "devDependencies": {
+    "electron": "^40.0.0",
+    "playwright": "^1.62.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KOSTheory/RallyCOD.git"
+  }
+}

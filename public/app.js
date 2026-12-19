@@ -1,0 +1,258 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const escapeHtml=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const api=window.rallyDesktop;
+const defaultUrl=location.protocol==='file:'?'ws://127.0.0.1:4317/ws':location.origin.replace(/^http/,'ws')+'/ws';
+const canonicalUrl=value=>api&&value==='ws://localhost:4317/ws'?defaultUrl:value;
+const savedUrl=localStorage.getItem('rally-server')||defaultUrl;
+let url=canonicalUrl(savedUrl),tokenKey=()=> 'rally-token:'+url;
+if(savedUrl!==url&&!localStorage.getItem(tokenKey())&&localStorage.getItem('rally-token:'+savedUrl))localStorage.setItem(tokenKey(),localStorage.getItem('rally-token:'+savedUrl));
+let token=localStorage.getItem(tokenKey()),socket,profile=null,lobby=null,games=[],installations={},demoInstalled=[],running=false,view='lobby',processTimer,overlaySignature='',connectionEpoch=0;
+const game=id=>games.find(g=>g.id===id);
+const installed=()=>api?Object.keys(installations):demoInstalled;
+const showNotice=(text,success=false)=>{$('notice').hidden=false;$('notice').classList.toggle('success',success);$('notice').textContent=text};
+const hideNotice=()=>{$('notice').hidden=true;};
+function send(type,payload={}){if(socket?.readyState!==WebSocket.OPEN){showNotice('Not connected to the coordinator. Reconnect in settings.');return;}socket.send(JSON.stringify({type,...payload}));}
+const localMode=()=>!!api&&url===defaultUrl;
+const directFile=()=>!api&&location.protocol==='file:';
+function connectionStatus(text,online=false){$('status').textContent=text;$('statusDot').classList.toggle('online',online);}
+function connectButton(busy=false){const b=$('signForm').querySelector('button[type=submit]');b.disabled=busy;b.textContent=busy?'Connecting…':'Connect';}
+function disconnectCurrent(){connectionEpoch++;if(socket){socket.onclose=null;socket.close();socket=null;}connectButton(false);connectionStatus('Disconnected');}
+async function prepareLocal(){
+ if(!localMode())return;
+ connectionStatus('Starting local coordinator…');
+ try{
+   await api.ensureCoordinator();
+   if(localMode()&&!socket)connectionStatus('Local coordinator ready');
+ }catch(error){if(localMode()&&!socket){connectionStatus('Local coordinator unavailable');showNotice(error.message||String(error));}}
+}
+async function connect(name){
+ if(directFile()){showNotice('This HTML file cannot start the server. Launch Rally using npm run desktop, or run npm start and open http://127.0.0.1:4317/ in your browser.');return;}
+ if(!token&&!name){showNotice('Enter a display name.');return;}
+ disconnectCurrent();const attempt=connectionEpoch, target=url, currentToken=token;
+ hideNotice();connectButton(true);
+ connectionStatus(localMode()?'Starting local coordinator…':'Connecting…');
+ try{
+   if(localMode())await api.ensureCoordinator();
+   if(attempt!==connectionEpoch)return;
+   connectionStatus('Connecting…');
+   const ws=new WebSocket(target);socket=ws;
+   const current=()=>attempt===connectionEpoch&&socket===ws;
+   let authenticated=false,failed=false;
+   const timeout=setTimeout(()=>{if(current()&&!authenticated){failed=true;showNotice('The coordinator did not finish signing in. Check the address and try again.');ws.close();connectButton(false);}},8000);
+   ws.onopen=()=>{if(current())ws.send(JSON.stringify({type:'hello',...(currentToken?{token:currentToken}:{name})}));};
+   ws.onmessage=e=>{
+     if(!current())return;
+     let m;try{m=JSON.parse(e.data);}catch{return;}
+     if(m.type==='hello'){if(m.token){token=m.token;localStorage.setItem(tokenKey(),token);}hideNotice();}
+     if(m.type==='error'){failed=true;showNotice(m.message);if(!authenticated){clearTimeout(timeout);connectButton(false);}}
+     if(m.type==='state'){
+       authenticated=true;clearTimeout(timeout);connectButton(false);
+       profile=m.profile;lobby=m.lobby;connectionStatus('Connected · '+profile.name,true);
+       $('signin').hidden=true;$('workspace').hidden=false;render();checkProcess();
+     }
+   };
+   ws.onerror=()=>{
+     if(!current())return;
+     failed=true;clearTimeout(timeout);connectButton(false);
+     showNotice(localMode()?'The local coordinator is running, but the WebSocket connection could not be opened. Verify the default address in Connection settings and try Connect again.':'Unable to reach '+target+'. Start the trusted coordinator and check its address.');
+   };
+   ws.onclose=()=>{
+     clearTimeout(timeout);if(!current())return;
+     socket=null;connectButton(false);connectionStatus('Disconnected');
+     if(!failed)showNotice('Connection closed. Select Connect to retry.');
+     if(profile){$('workspace').hidden=true;$('signin').hidden=false;$('name').value=profile.name;}
+     if(api)api.overlay({visible:false});
+   };
+ }catch(error){
+   if(attempt!==connectionEpoch)return;
+   connectButton(false);connectionStatus('Connection unavailable');showNotice(error.message||String(error));
+ }
+}
+function formButton(text,action,disabled=false,style=''){return '<button type="button" '+(disabled?'disabled ':'')+'class="'+style+'" data-action="'+action+'">'+escapeHtml(text)+'</button>';}
+function render(){
+ $('lobbyView').hidden=view!=='lobby';$('gamesView').hidden=view!=='games';$('profileView').hidden=view!=='profile';
+ document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
+ renderRoster();renderGames();renderProfile();renderLobby();
+}
+function renderRoster(){
+ $('players').innerHTML=lobby?lobby.players.map(p=>'<div class="player"><div class="avatar">'+escapeHtml(p.name.slice(0,2).toUpperCase())+'</div><div><strong>'+escapeHtml(p.name)+'</strong><small>'+[p.id===profile.id?'You':null,p.id===lobby.ownerId?'Leader':null,p.id===lobby.hostId?'Host':null,p.loaded?'Loaded':p.installed.length+' game(s)'].filter(Boolean).join(' · ')+'</small></div></div>').join(''):'<p class="muted">Create or join a private lobby to see your party.</p>';
+}
+function renderGames(){
+ $('gameNotice').textContent=api?'Choose a supported multiplayer executable. Only locally verified executable names are added to your manifest.':'Browser test mode: toggle simulated installations. There is no desktop file access or game launching in this preview.';
+ $('gameCards').innerHTML=games.map(g=>'<article class="panel"><div class="gameyear">'+g.year+'</div><h3 class="game-title">'+escapeHtml(g.title)+'</h3><div class="filename">'+escapeHtml(api?installations[g.id]||g.executables.join(', '):g.executables.join(', '))+'</div><p class="badge">'+(installed().includes(g.id)?(api?'Installed':'Simulated installation'):'Not configured')+'</p>'+formButton(api?'Choose executable':installed().includes(g.id)?'Remove test installation':'Simulate installation','install:'+g.id,!!lobby&&lobby.phase!=='queue','subtle')+(api&&installations[g.id]?formButton('Remove','remove:'+g.id,!!lobby&&lobby.phase!=='queue','subtle'):'')+'</article>').join('');
+}
+function renderProfile(){
+ if(!profile)return;
+ const win=profile.matches?Math.round(profile.wins/profile.matches*100):0;
+ $('profileContent').innerHTML='<div class="panel"><h2>'+escapeHtml(profile.name)+'</h2><p>Level '+profile.level+' · '+profile.xp+' total XP</p><div class="progress"><span id="xpProgress"></span></div><p class="muted">'+(500-profile.xp%500)+' XP to next level</p><div class="metrics"><div class="metric"><b>'+profile.matches+'</b><span>Matches</span></div><div class="metric"><b>'+profile.wins+'</b><span>Wins</span></div><div class="metric"><b>'+win+'%</b><span>Win rate</span></div></div></div><div class="panel"><h2>Match history</h2>'+(!profile.history.length?'<p>No confirmed matches yet.</p>':profile.history.map(h=>'<div class="history"><span>'+escapeHtml(game(h.game)?.short||h.game)+' · '+escapeHtml(h.map)+' · '+escapeHtml(h.score)+'</span><span>'+ (h.won?'Win · ':'')+'+'+h.xp+' XP</span></div>').join(''))+'</div>';
+ // Use an HTML progress element rather than a dynamic inline style under the CSP.
+ $('xpProgress').parentElement.outerHTML='<progress max="500" value="'+(profile.xp%500)+'" aria-label="Experience progress" ></progress>';
+}
+const stages=[['queue','Party'],['vote_game','Game'],['vote_mode','Mode'],['vote_map','Map'],['host_election','Host'],['handshake','Launch'],['playing','Play'],['pending_results','Results'],['complete','Complete']];
+function renderLobby(){
+ if(!profile)return;
+ const root=$('lobbyContent');
+ if(!lobby){
+   $('lobbyBadge').textContent='No active lobby';
+   root.innerHTML='<div class="panel"><h2>Start a private session</h2><p>Share a private lobby code with friends. Voting only includes games installed by every player.</p><div class="actions">'+formButton('Create lobby','create',!installed().length)+formButton('Manage installations','games',false,'subtle')+'</div>'+(installed().length?'':'<p class="muted">Configure one or more game installations first.</p>')+'</div><div class="panel"><h2>Join your friends</h2><form id="joinForm"><label for="code">Lobby code</label><div class="row"><input id="code" required maxlength="10" placeholder="Enter 10-character code"><button '+(installed().length?'':'disabled')+'>Join lobby</button></div></form></div>';
+   $('joinForm').onsubmit=e=>{e.preventDefault();send('join',{code:$('code').value,installed:installed()});};
+   return;
+ }
+ const l=lobby, isOwner=l.ownerId===profile.id,isHost=l.hostId===profile.id,self=l.players.find(p=>p.id===profile.id),g=game(l.game);
+ $('lobbyBadge').textContent='Private · '+l.players.length+'/8';
+ const active=stages.findIndex(x=>x[0]===l.phase);
+ let html='<div class="steps">'+stages.map(([id,name],i)=>'<div class="step '+(i===active?'active':i<active?'done':'')+'">'+name+'</div>').join('')+'</div>';
+ if(g)html+='<div class="callout"><strong>'+escapeHtml(g.short)+'</strong>'+ (l.mode?' · '+escapeHtml(g.modes.find(m=>m.id===l.mode).name):'')+(l.map?' · '+escapeHtml(l.map):'')+'</div>';
+ if(l.phase==='queue'){
+  const common=games.filter(g=>l.players.every(p=>p.installed.includes(g.id)));
+  html+='<div class="panel"><h2>Waiting for your party</h2><p>Give this code only to people you trust.</p><div class="row"><span class="code">'+l.code+'</span>'+formButton('Copy code','copycode',false,'subtle')+'</div><h3>Common installations</h3><p>'+escapeHtml(common.map(x=>x.short).join(' · ')||'No common titles')+'</p><div class="actions">'+(isOwner?formButton('Start voting','start',l.players.length<2||!common.length):'')+formButton('Leave lobby','leave',false,'subtle')+'</div></div>';
+ } else if(l.phase.startsWith('vote_')){
+  const labels={vote_game:'Choose a game',vote_mode:'Choose a mode',vote_map:'Choose a map'};
+  html+='<div class="panel"><h2>'+labels[l.phase]+'</h2><p>'+Object.keys(l.votes).length+' of '+l.players.length+' voted. Voting closes when everyone has voted; ties follow registry order.</p><div class="cards">'+l.options.map(o=>{
+    const title=l.phase==='vote_game'?game(o).title:l.phase==='vote_mode'?g.modes.find(m=>m.id===o).name:o;
+    return formButton(title+' · '+Object.values(l.votes).filter(x=>x===o).length+' votes','vote:'+o,false,'choice '+(l.votes[profile.id]===o?'selected':''));
+  }).join('')+'</div></div>';
+ } else if(l.phase==='host_election'){
+  html+='<div class="panel"><h2>Host election</h2><p>Volunteer to host if you can. Lowest reported ping wins, with highest upload as a tiebreaker.</p><p>'+l.players.filter(p=>p.offer).length+' of '+l.players.length+' responded.</p><form id="offerForm"><div class="row"><div><label for="ping">Ping (ms)</label><input id="ping" type="number" min="0" max="2000" required value="30"></div><div><label for="upload">Upload (Mbps)</label><input id="upload" type="number" min="0" max="10000" required value="10"></div></div><div class="actions"><button>Volunteer</button>'+formButton('Pass','pass',false,'subtle')+'</div></form>'+(self.offer?'<p class="muted">Response recorded. You may update it until election completes.</p>':'')+(l.players.every(p=>p.offer&&!p.offer.volunteer)?'<p class="danger">At least one player must volunteer.</p>':'')+'</div>';
+ }else if(l.phase==='handshake'){
+  html+='<div class="panel"><h2>'+ (isHost?'Prepare the session':'Launch your game')+'</h2><p>'+ (isHost?'Launch the game and manually set up the selected lobby.':'Host: '+escapeHtml(l.players.find(p=>p.id===l.hostId)?.name))+'</p><div class="actions">'+formButton(api?'Launch '+g.short:'Simulate running game','launch',running||!installed().includes(g.id))+'<span class="muted">'+(running?'Game detected':api?'Waiting for game process':'Waiting for simulation')+'</span></div>';
+  if(isHost&&!l.connection)html+='<form id="upForm"><label for="hostValue">'+(g.connection==='clipboard'?'Private server IPv4:port':'Your invite display name')+'</label><input id="hostValue" required placeholder="'+(g.connection==='clipboard'?'192.168.1.10:28960':'Host display name')+'"><div class="actions"><button '+(!running?'disabled':'')+'>Session is up</button></div></form>';
+  if(!l.connection&&!isHost)html+='<p>Waiting for host to confirm that the session is up.</p>';
+  if(l.connection){
+   html+='<div class="callout">'+(l.connection.strategy==='clipboard'?'Private host endpoint: ':'Request an in-game invite from ')+escapeHtml(l.connection.value)+'</div><p>Confirm when your game has loaded to its menu. '+(isHost?'Keep the host lobby open.':l.connection.strategy==='clipboard'?'The connection command will be copied for you to paste into the game console.':'Accept the host’s invite using the game’s normal interface.')+'</p>'+formButton(self.loaded?'Ready ✓':"I’m Loaded / Join Session",'loaded',!running||self.loaded);
+  }
+  html+='<p class="muted">'+l.players.filter(p=>p.loaded).length+' of '+l.players.length+' confirmed loaded.</p></div>';
+ } else if(l.phase==='playing'||l.phase==='pending_results'){
+  html+='<div class="panel"><h2>'+(l.phase==='playing'?'Session in progress':'Confirm match results')+'</h2><p>'+(l.phase==='playing'?'Play in your game. Return here at the end of the match.':'Results remain pending until a strict majority of the original lobby confirms them.')+'</p>';
+  if(l.result){
+    const winners=l.players.filter(p=>l.result.winnerIds.includes(p.id)).map(p=>p.name);
+    html+='<div class="callout">Score: '+escapeHtml(l.result.score)+' · Winners: '+escapeHtml(winners.join(', ')||'Draw')+'</div><p>'+l.confirmed.length+' / '+l.requiredConfirmations+' confirmations required</p>'+formButton(l.confirmed.includes(profile.id)?'Confirmed ✓':'Confirm results','confirm',l.confirmed.includes(profile.id));
+  }
+  if(isHost) html+='<form id="resultsForm"><h3>'+(l.result?'Correct results (resets confirmations)':'Enter final score')+'</h3><label for="score">Score (e.g. 75 - 60)</label><input id="score" required placeholder="75 - 60" value="'+escapeHtml(l.result?.score||'')+'"><h3>Winning players (none = draw)</h3>'+l.players.map(p=>'<label class="check"><input name="winner" type="checkbox" value="'+p.id+'" '+(l.result?.winnerIds.includes(p.id)?'checked':'')+'>'+escapeHtml(p.name)+'</label>').join('')+'<button>'+ (l.result?'Update result':'Submit for confirmation')+'</button></form>';
+  html+='</div>';
+ }else if(l.phase==='complete')html+='<div class="panel"><h2>Session complete</h2><p>Results were confirmed and global XP was awarded. Your match is saved in your history.</p><div class="actions">'+formButton('View profile','profile')+formButton('Leave lobby','leave',false,'subtle')+'</div></div>';
+ else html+='<div class="panel"><h2>Session cancelled</h2><p>No XP was awarded.</p>'+formButton('Leave lobby','leave')+'</div>';
+ if(isOwner&&!['queue','complete','cancelled'].includes(l.phase))html+='<div class="actions">'+formButton('Cancel session','cancel',false,'subtle danger')+'</div>';
+ // Preserve locally edited form inputs when a teammate's state change arrives.
+ const values=[...root.querySelectorAll('input')].map(el=>({id:el.id,name:el.name,value:el.value,checked:el.checked,type:el.type}));
+ const previousPhase=root.dataset.phase;root.innerHTML=html;root.dataset.phase=l.phase;
+ if(previousPhase===l.phase){
+   for(const v of values){const el=v.id?$(v.id):[...root.querySelectorAll('input')].find(i=>i.name===v.name&&i.value===v.value);if(el){if(v.type==='checkbox')el.checked=v.checked;else el.value=v.value;}}
+ }
+ if($('offerForm'))$('offerForm').onsubmit=e=>{e.preventDefault();send('offer',{volunteer:true,ping:Number($('ping').value),upload:Number($('upload').value)});};
+ if($('upForm'))$('upForm').onsubmit=e=>{e.preventDefault();send('session_up',{value:$('hostValue').value});};
+ if($('resultsForm'))$('resultsForm').onsubmit=e=>{e.preventDefault();send('submit',{score:$('score').value,winnerIds:[...document.querySelectorAll('[name=winner]:checked')].map(x=>x.value)});};
+}
+async function checkProcess(){
+ if(!api)return;
+ const active=socket?.readyState===WebSocket.OPEN&&lobby?.phase==='handshake', selected=lobby?.game;
+ let detected=false;
+ if(active&&selected){try{detected=await api.running(selected);}catch{detected=false;}}
+ if(detected!==running){running=detected;if(profile)renderLobby();}
+ const ready=!!(active&&running&&lobby?.connection&&!lobby.players.find(p=>p.id===profile.id)?.loaded);
+ const state={visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection};
+ const signature=JSON.stringify(state);
+ if(signature!==overlaySignature){overlaySignature=signature;try{await api.overlay(state);}catch{}}
+}
+async function doAction(action){
+ const [type,...rest]=action.split(':'),arg=rest.join(':');hideNotice();
+ try{
+ if(['games','profile','lobby'].includes(type)){view=type;render();return;}
+ if(type==='install'||type==='remove'){
+  if(api){installations=type==='install'?await api.choose(arg):await api.remove(arg);}
+  else {demoInstalled=demoInstalled.includes(arg)?demoInstalled.filter(x=>x!==arg):[...demoInstalled,arg];localStorage.setItem('rally-demo',JSON.stringify(demoInstalled));}
+  if(lobby?.phase==='queue')send('manifest',{installed:installed()});render();return;
+ }
+ if(type==='create'){running=false;send('create',{installed:installed()});}
+ else if(type==='vote')send('vote',{choice:arg});
+ else if(type==='pass')send('offer',{volunteer:false});
+ else if(type==='copycode'){if(api)await api.copyCode(lobby.code);else await navigator.clipboard.writeText(lobby.code);showNotice('Lobby code copied.',true);}
+ else if(type==='launch'){if(api){await api.launch(lobby.game);showNotice('Game launch requested.',true);}else{running=true;renderLobby();}}
+ else if(type==='loaded'){
+   if(!lobby?.connection||!running)return;
+   if(api&&!await api.running(lobby.game))throw Error('The game process is no longer running.');
+   const c=lobby.connection;
+   if(c.strategy==='clipboard'&&lobby.hostId!==profile.id){
+     if(api)await api.copyConnection(c.value);
+     else {await navigator.clipboard.writeText('/connect '+c.value);}
+     showNotice('Connection command copied. Paste it into the game console.',true);
+   }else if(lobby.hostId!==profile.id)showNotice('Accept the in-game invite from '+c.value+'.',true);
+   send('loaded');
+ }
+ else if(type==='cancel'){if(confirm('Cancel this session for everyone?'))send('cancel');}
+ else if(type==='leave'){running=false;send('leave');}
+ else send(type);
+ }catch(error){showNotice(error.message||String(error));}
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b&&!b.disabled){e.preventDefault();doAction(b.dataset.action);}});
+document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{view=b.dataset.view;render();});
+$('signForm').onsubmit=e=>{e.preventDefault();connect($('name').value.trim());};
+$('settingsButton').onclick=()=>{$('settings').hidden=!$('settings').hidden;if(!$('settings').hidden)$('updatesPanel').hidden=true;};
+function selectCoordinator(value){
+ const parsed=new URL(value);
+ if(!['ws:','wss:'].includes(parsed.protocol)||parsed.pathname!=='/ws'||parsed.username||parsed.password||parsed.search||parsed.hash)throw Error('Use a trusted ws:// or wss:// address ending in /ws.');
+ if(parsed.protocol==='ws:'&&!['127.0.0.1','localhost','[::1]'].includes(parsed.hostname)&&!confirm('Unencrypted connection: only continue on a trusted private network.'))return;
+ disconnectCurrent();url=canonicalUrl(parsed.href);$('server').value=url;localStorage.setItem('rally-server',url);
+ token=localStorage.getItem(tokenKey());profile=lobby=null;running=false;$('workspace').hidden=true;$('signin').hidden=false;hideNotice();
+ if(token)connect();
+ else if(localMode()){prepareLocal();$('name').focus();}
+ else $('name').focus();
+}
+$('saveServer').onclick=()=>{try{selectCoordinator($('server').value);}catch(e){showNotice(e.message);}};
+$('useLocal').onclick=()=>{try{selectCoordinator(defaultUrl);}catch(e){showNotice(e.message);}};
+$('server').value=url;
+let updateBusy=false;
+function displayUpdate(info){
+ $('installedVersion').textContent='Installed '+info.version;
+ $('buildLabel').textContent='DEVELOPMENT BUILD '+info.version;
+ $('updateSource').textContent=info.origin||'Not configured';
+ $('updateBranch').textContent=info.branch?'Branch: '+info.branch:'';
+ const scheduled=!!info.scheduled;
+ $('updateStatus').textContent=info.message+(scheduled?' Update queued for the next launch.':'');
+ $('updateDetails').textContent=[info.latestVersion?'Remote version: '+info.latestVersion:null,info.commit?'Commit: '+info.commit.slice(0,12):null,info.checkedAt?'Checked '+new Date(info.checkedAt).toLocaleString():null].filter(Boolean).join(' · ');
+ $('trustSource').hidden=!info.origin||info.trusted;
+ $('checkUpdates').hidden=!info.trusted;
+ $('scheduleUpdate').hidden=!info.canSchedule||info.auto===true;
+ $('cancelUpdate').hidden=!scheduled;
+ $('autoUpdateRow').hidden=!info.trusted;
+ $('autoUpdates').checked=!!info.auto;
+ $('updatesButton').textContent=info.state==='available'?'Updates available':'Updates';
+ $('updateHelp').textContent=info.state==='not_checkout'?'This version was extracted from a ZIP. Clone the trusted Git repository once to enable updates; see the README.':info.state==='no_git'?'Install Git for Windows, then reopen Rally.':'Updates are installed before the desktop opens. Close and reopen through Start Rally.cmd or npm run desktop to apply a queued build. Local settings and the match database are not replaced.';
+}
+async function updateAction(method,...args){
+ if(updateBusy)return;updateBusy=true;
+ const controls=['trustSource','checkUpdates','scheduleUpdate','cancelUpdate','autoUpdates'];
+ controls.forEach(id=>$(id).disabled=true);
+ if(method==='updateCheck')$('updateStatus').textContent='Checking the trusted release branch…';
+ try{displayUpdate(await api[method](...args));}
+ catch(error){$('updateStatus').textContent=error.message||String(error);try{const info=await api.updateStatus();$('autoUpdates').checked=!!info.auto;}catch{}}
+ finally{updateBusy=false;controls.forEach(id=>$(id).disabled=false);}
+}
+
+async function init(){
+ if(directFile()){showNotice('Open the desktop app with npm run desktop, or start the coordinator with npm start and visit http://127.0.0.1:4317/. Do not open index.html directly.');return;}
+ $('useLocal').hidden=!api;
+ games=api?await api.games():await (await fetch('games.json')).json();
+ if(api){
+  $('updatesButton').hidden=false;
+  $('updatesButton').onclick=()=>{$('updatesPanel').hidden=!$('updatesPanel').hidden;if(!$('updatesPanel').hidden){$('settings').hidden=true;updateAction('updateStatus');}};
+  $('trustSource').onclick=()=>updateAction('updateTrust');
+  $('checkUpdates').onclick=()=>updateAction('updateCheck');
+  $('scheduleUpdate').onclick=()=>updateAction('updateSchedule');
+  $('cancelUpdate').onclick=()=>updateAction('updateUnschedule');
+  $('autoUpdates').onchange=e=>updateAction('updateAuto',e.target.checked);
+  updateAction('updateStatus');
+  $('environment').textContent='Desktop · local manifest';installations=await api.installations();$('desktopSettings').hidden=false;
+  const monitors=await api.monitors();$('monitor').innerHTML=monitors.map(m=>'<option value="'+m.id+'" '+(m.selected?'selected':'')+'>'+escapeHtml(m.label)+'</option>').join('');
+  $('monitor').onchange=()=>api.setMonitor($('monitor').value);
+  api.onJoin(()=>doAction('loaded'));processTimer=setInterval(checkProcess,1500);
+ }else{
+  try{demoInstalled=JSON.parse(localStorage.getItem('rally-demo')||'[]').filter(id=>game(id));}catch{demoInstalled=[];}
+ }
+ if(token)connect();
+ else if(localMode())prepareLocal();
+}
+$('identityHelp').innerHTML='Saved identity stays on this device. <button id="resetIdentity" class="subtle" type="button">Reset identity</button>';
+$('resetIdentity').onclick=()=>{if(confirm('Forget this local identity? Your existing XP will remain on the coordinator but cannot be accessed without the token.')){disconnectCurrent();localStorage.removeItem(tokenKey());token=null;profile=lobby=null;$('workspace').hidden=true;$('signin').hidden=false;hideNotice();}};
+init().catch(e=>showNotice(e.message));
