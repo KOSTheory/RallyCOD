@@ -7,8 +7,8 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist "node_modules\.bin\electron.cmd" (
-  echo Dependencies are missing. Open PowerShell in this folder and run npm install --no-package-lock.
+if not exist "package.json" (
+  echo The Rally project files are missing. Launch this file from the repository folder.
   pause
   exit /b 1
 )

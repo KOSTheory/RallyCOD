@@ -1,4 +1,4 @@
-# RallyCOD — Private Multiplayer Coordinator (0.1.2)
+# RallyCOD — Private Multiplayer Coordinator (0.1.3)
 
 **Rally** is a provisional interface name for the project. This is an original launcher and private session coordinator, not a game or an engine merger. This public repository contains only the application source, general setup instructions, and automated tests.
 
@@ -12,6 +12,29 @@ cd cod-games-launcher
 npm install --no-package-lock
 npm run desktop
 ```
+
+### Troubleshooting Electron installation (v0.1.3)
+
+If npm reported that Electron's postinstall script was blocked, update your existing Git clone first:
+
+```powershell
+git pull --ff-only
+npm install --no-package-lock
+npm run desktop
+```
+
+Rally now pins Electron **45.8.2**, which downloads its native executable on the first launch rather than requiring a dependency postinstall script. Leave npm's install-script restrictions enabled. The first launch needs Internet access to Electron's official download host and may take longer than usual.
+
+The pre-launch script checks that the pinned Electron package is installed and repairs an older or incomplete package before attempting to start it. If the executable download itself fails, retry the command after checking connectivity. To request the official Electron package's download step explicitly, run `node .\node_modules\electron\install.js` inside the updated project directory.
+
+The earlier audit warning cannot be identified from an install summary alone. If you want to review advisories, generate a local lockfile first:
+
+```powershell
+npm install --package-lock-only --ignore-scripts
+npm audit
+```
+
+Do not run `npm audit fix --force` blindly; it can modify the tracked package manifest and introduce incompatible dependencies. The local generated lockfile stays ignored by Git.
 
 ### Updating Rally from GitHub
 
@@ -45,7 +68,7 @@ Use the same exact folder path as before if you want to preserve the existing El
 
 #### Publishing newer builds
 
-Update the stable semantic version in `package.json` (for example `0.1.3`), update the displayed fallback version in the HTML and release notes, run `npm test`, then commit and push to `main`. The updater discovers versions on the branch; it will not install commits that have no version increase. Do not force-push the release branch. Keep local databases, credentials, installer files, and developer notes out of Git. The update preferences and download/launch state are locally ignored under `.rally-updates/`. When a reproducible npm lockfile is ready, it should be reviewed and committed intentionally (the current source ignores generated local lockfiles).
+Update the stable semantic version in `package.json` (for example `0.1.4`), update the displayed fallback version in the HTML and release notes, run `npm test`, then commit and push to `main`. The updater discovers versions on the branch; it will not install commits that have no version increase. Do not force-push the release branch. Keep local databases, credentials, installer files, and developer notes out of Git. The update preferences and download/launch state are locally ignored under `.rally-updates/`. When a reproducible npm lockfile is ready, it should be reviewed and committed intentionally (the current source ignores generated local lockfiles).
 
 ### Coordinator startup
 
@@ -142,7 +165,7 @@ Clients have opaque local profile tokens; server stores token hashes. The databa
 npm test
 ```
 
-Eighteen automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history and dependency-install recovery. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
+Twenty-one automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, and Electron package preflight. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
 
 The optional browser smoke test requires Playwright's own Chromium installation:
 

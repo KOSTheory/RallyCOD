@@ -184,8 +184,8 @@ async function installDependencies(root){
  if(!npm||!fs.existsSync(npm))throw Error('Dependency installation needs npm. Run npm run desktop from the project folder to retry.');
  // Only a committed lockfile is authoritative; ignore a locally generated
  // package-lock from the original ZIP install.
- const {stdout}=await exec('git',['ls-files','--','package-lock.json','npm-shrinkwrap.json'],{cwd:root,windowsHide:true,timeout:8000});
- const lock=stdout.trim().length>0;
+ let lock=false;
+ try{const {stdout}=await exec('git',['ls-files','--','package-lock.json','npm-shrinkwrap.json'],{cwd:root,windowsHide:true,timeout:8000});lock=stdout.trim().length>0;}catch{}
  const args=lock?['ci','--no-audit','--no-fund']:['install','--no-package-lock','--no-audit','--no-fund'];
  await new Promise((resolve,reject)=>{
   const child=spawn(process.execPath,[npm,...args],{cwd:root,stdio:'inherit',shell:false,windowsHide:true});

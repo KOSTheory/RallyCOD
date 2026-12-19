@@ -4,7 +4,8 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {spawn}=require('node:child_process');
-const {UpdateManager}=require('./git-updater.cjs');
+const {UpdateManager,installDependencies}=require('./git-updater.cjs');
+const {ensureElectron}=require('./electron-preflight.cjs');
 const {probe}=require('../desktop/local-coordinator.cjs');
 const root=path.resolve(__dirname,'..');
 const manager=new UpdateManager({root});
@@ -38,12 +39,13 @@ async function start(){
    if(manager.read().repair)throw Error('Update dependencies still need repair. Run npm run desktop again after resolving the npm error.');
    console.error('Continuing with the installed build.');
   }
-  const cli=path.join(root,'node_modules','electron','cli.js');
-  if(!fs.existsSync(cli))throw Error('Electron is missing. Run npm install in the launcher folder.');
+  const cli=await ensureElectron(root,{install:installDependencies});
+  console.log('Launching Rally. Electron may download its executable on the first launch…');
   const code=await new Promise((resolve,reject)=>{
    const child=spawn(process.execPath,[cli,'.'],{cwd:root,stdio:'inherit',shell:false,windowsHide:false});
    child.once('error',reject);child.once('exit',(code,signal)=>resolve(code??(signal?1:0)));
   });
+  if(code!==0)console.error('Rally did not start or exited with an error. If Electron could not download its executable, verify network access and retry. See the README for installation troubleshooting.');
   process.exitCode=code;
  }finally{release();}
 }
