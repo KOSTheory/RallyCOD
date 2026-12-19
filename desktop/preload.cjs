@@ -15,13 +15,12 @@ contextBridge.exposeInMainWorld('rallyDesktop',{
  gameStatus:id=>ipcRenderer.invoke('game-status',id),
  launch:id=>ipcRenderer.invoke('launch',id),
  launchMatch:(id,mode,map,solo)=>ipcRenderer.invoke('launch-match',id,mode,map,solo),
- prepareMatch:(id,mode,map,solo)=>ipcRenderer.invoke('prepare-match',id,mode,map,solo),
  copyMatchCommand:(id,mode,map,solo,index)=>ipcRenderer.invoke('copy-match-command',id,mode,map,solo,index),
  copyConnection:value=>ipcRenderer.invoke('copy-connection',value),
  copyCode:value=>ipcRenderer.invoke('copy-code',value),
  monitors:()=>ipcRenderer.invoke('monitors'),
  setMonitor:id=>ipcRenderer.invoke('set-monitor',id),
  overlay:state=>ipcRenderer.invoke('overlay',state),
- onPrepare:callback=>ipcRenderer.on('overlay-prepare',()=>callback()),
+ onPrepare:callback=>ipcRenderer.on('overlay-prepare',(_e,index)=>callback(index)),
  onJoin:callback=>ipcRenderer.on('overlay-join',()=>callback())
 });

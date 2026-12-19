@@ -1,14 +1,20 @@
+let nextSetupIndex=0;
 window.rallyOverlay.onState(state=>{
  document.getElementById('game').textContent=(state.test?'Solo test · ':'Rally · ')+state.game;
  document.getElementById('selection').textContent=state.selection||'';
  document.getElementById('state').textContent=state.test?(state.ready?'Ready to continue test':state.simulated?'Simulated game readiness':'Verify map and mode in-game'):state.ready?'Ready to join':state.sessionUp?'Waiting for other players':state.host?'Verify map and mode in-game':'Waiting for host';
- if(state.prepare)document.getElementById('state').textContent=state.prepared?'At the MP menu, open console → paste → Enter':'At the MP menu, copy the selected match';
+ const step=state.setupStep||0;
+ if(state.prepare)document.getElementById('state').textContent=step===2?'Paste map and press Enter separately. Verify the match.':step===1?'At the MP menu, paste mode and Enter first.':'At the MP menu, copy the mode command.';
+ document.getElementById('setupButtons').hidden=!state.prepare;
  const prepare=document.getElementById('prepare');
- prepare.hidden=!state.prepare;prepare.textContent=state.prepared?'Copy match again':'Copy selected match';
+ nextSetupIndex=step>=1?1:0;
+ prepare.textContent=step===2?'Copy map again':step===1?'Mode entered: copy map':'Copy mode';
+ document.getElementById('repeatMode').hidden=step===0;
  const button=document.getElementById('join');
  button.hidden=state.prepare;
  button.textContent=state.test?"I'm Loaded / Continue Test":"I'm Loaded / Join Session";
  button.disabled=!state.ready;
 });
-document.getElementById('prepare').onclick=()=>window.rallyOverlay.prepare();
+document.getElementById('prepare').onclick=()=>window.rallyOverlay.prepare(nextSetupIndex);
+document.getElementById('repeatMode').onclick=()=>window.rallyOverlay.prepare(0);
 document.getElementById('join').onclick=()=>window.rallyOverlay.join();

@@ -8,7 +8,7 @@ const {isIP}=require('node:net');
 const {promisify}=require('node:util');
 const exec=promisify(execFile);
 const games=require('../public/games.json');
-const {matchPlan,launchPlannedMatch}=require('./match-launch.cjs');
+const {matchPlan,launchPlannedMatch,singleMatchCommand}=require('./match-launch.cjs');
 const {gameProcessState}=require('./game-process.cjs');
 const {LocalCoordinator}=require('./local-coordinator.cjs');
 const localCoordinator=new LocalCoordinator();
@@ -60,7 +60,7 @@ function setOverlay(state){
  const mode=g?.modes.find(m=>m.id===state?.mode);
  const selection=mode?.maps.includes(state?.map)?mode.name+' · '+state.map:'';
  const prepare=!!(g?.setup.strategy==='console-after-menu'&&selection&&state?.visible===true&&state?.host===true&&state?.sessionUp!==true&&state?.simulated!==true);
- overlayState={prepare,prepared:prepare&&state?.prepared===true,visible:state?.visible===true,ready:state?.ready===true,game:g?.short||'',selection,host:state?.host===true,sessionUp:state?.sessionUp===true,test:state?.test===true,simulated:state?.test===true&&state?.simulated===true};
+ overlayState={prepare,setupStep:prepare&&[1,2].includes(state?.setupStep)?state.setupStep:0,visible:state?.visible===true,ready:state?.ready===true,game:g?.short||'',selection,host:state?.host===true,sessionUp:state?.sessionUp===true,test:state?.test===true,simulated:state?.test===true&&state?.simulated===true};
  if(!overlay)return;
  if(overlayState.visible){
    placeOverlay();overlay.webContents.send('overlay-state',overlayState);
@@ -130,16 +130,11 @@ app.whenReady().then(async()=>{
   // a locally generated command; this never executes the command or simulates input.
   return launchPlannedMatch(plan,spawnGame,value=>clipboard.writeText(value));
  });
- handle('prepare-match',async (id,mode,map,solo)=>{
+ handle('copy-match-command',async (id,mode,map,solo,index)=>{
   const plan=matchPlan(id,mode,map,solo);
-  if(!plan.combinedCommand)throw Error('This client does not support the prepared match command.');
-  if(!await running(id))throw Error('Wait for the multiplayer process, then open the multiplayer menu.');
-  clipboard.writeText(plan.combinedCommand);return true;
- });
- handle('copy-match-command',(id,mode,map,solo,index)=>{
-  const plan=matchPlan(id,mode,map,solo);
-  if(![0,1].includes(index)||!plan.commands[index])throw Error('No console command for this selection.');
-  clipboard.writeText(plan.commands[index]);return true;
+  const command=singleMatchCommand(plan,index);
+  if(plan.strategy==='console-after-menu'&&!await running(id))throw Error('Wait for the multiplayer process and return to the multiplayer menu.');
+  clipboard.writeText(command);return true;
  });
  handle('copy-connection',value=>{
   if(typeof value!=='string'||value.length>32)throw Error('Invalid endpoint.');
@@ -151,7 +146,7 @@ app.whenReady().then(async()=>{
  handle('monitors',()=>screen.getAllDisplays().map((d,i)=>({id:String(d.id),label:'Monitor '+(i+1)+' · '+d.size.width+' × '+d.size.height,selected:String(d.id)===monitorId})));
  handle('set-monitor',id=>{if(!screen.getAllDisplays().some(d=>String(d.id)===id))throw Error('Unknown monitor.');monitorId=id;settings.monitor=id;save();placeOverlay();});
  handle('overlay',state=>setOverlay(state));
- ipcMain.on('overlay-prepare',event=>{authorize(event,overlay);if(overlayState.prepare&&main)main.webContents.send('overlay-prepare');});
+ ipcMain.on('overlay-prepare',(event,index)=>{authorize(event,overlay);if(overlayState.prepare&&main&&[0,1].includes(index)&&(index===0||overlayState.setupStep>=1))main.webContents.send('overlay-prepare',index);});
  ipcMain.on('overlay-join',event=>{authorize(event,overlay);if(overlayState.ready&&main)main.webContents.send('overlay-join');});
  screen.on('display-removed',placeOverlay);screen.on('display-metrics-changed',placeOverlay);
  await createWindows();

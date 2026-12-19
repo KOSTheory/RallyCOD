@@ -1,4 +1,4 @@
-# RallyCOD — Private Multiplayer Coordinator (0.1.8)
+# RallyCOD — Private Multiplayer Coordinator (0.1.9)
 
 **Rally** is a provisional interface name for the project. This is an original launcher and private session coordinator, not a game or an engine merger. This public repository contains only the application source, general setup instructions, and automated tests.
 
@@ -68,7 +68,7 @@ Use the same exact folder path as before if you want to preserve the existing El
 
 #### Publishing newer builds
 
-Update the stable semantic version in `package.json` (for example `0.1.9`), update the displayed fallback version in the HTML and release notes, run `npm test`, then commit and push to `main`. The updater discovers versions on the branch; it will not install commits that have no version increase. Do not force-push the release branch. Keep local databases, credentials, installer files, and developer notes out of Git. The update preferences and download/launch state are locally ignored under `.rally-updates/`. When a reproducible npm lockfile is ready, it should be reviewed and committed intentionally (the current source ignores generated local lockfiles).
+Update the stable semantic version in `package.json` (for example `0.1.10`), update the displayed fallback version in the HTML and release notes, run `npm test`, then commit and push to `main`. The updater discovers versions on the branch; it will not install commits that have no version increase. Do not force-push the release branch. Keep local databases, credentials, installer files, and developer notes out of Git. The update preferences and download/launch state are locally ignored under `.rally-updates/`. When a reproducible npm lockfile is ready, it should be reviewed and committed intentionally (the current source ignores generated local lockfiles).
 
 ### Coordinator startup
 
@@ -95,32 +95,33 @@ You do not need another player to exercise the complete Rally lobby workflow. Co
 
 1. Select **Start solo test** on Session lobby. If you already created a private lobby and are on **Waiting for your party**, use the same button there while you are its only player.
 2. Choose your game, mode and map. Each choice advances immediately. Select **Host solo test**.
-3. Select **Launch selected match** (CoD 4), **Launch WaW & copy match** (WaW), or **Launch [game]** (other titles) to test the real local executable, or **Simulate game ready** to test just Rally without opening a game. If you launched normally through Steam, Rally also checks for its running process.
+3. Select **Launch selected match** (CoD 4), **Launch WaW & copy mode** (WaW), or **Launch [game]** (other titles) to test the real local executable, or **Simulate game ready** to test just Rally without opening a game. If you launched normally through Steam, Rally also checks for its running process.
 4. For a real launch, verify the chosen mode/map in-game and check the confirmation box. Select **Mark test session ready**, then **I'm Loaded / Continue Test** in the launcher or desktop overlay. No endpoint is needed for solo practice. Manual-setup titles require you to create the selected custom game in their own menus if you want to test real gameplay.
 5. Enter a practice score, submit it, confirm results, then select **Finish test**.
 
 A solo test is labeled throughout the flow, cannot be joined by another player and does not award XP or write a match to history. The normal private multiplayer lobby still requires at least two players. Simulated readiness tests Rally's interface, not actual game launch, connection or multiplayer compatibility. A real launch can validate local process detection and overlay behavior, but does not validate remote multiplayer or automatically play a match.
 
-### Match setup integration (v0.1.8)
+### Match setup integration (v0.1.9)
 
 The host's launch action now uses the lobby's locked game, mode, and map. Guests still launch normally and join the host. Only the game codes from the bundled registry can enter a command or argument list; arbitrary commands and user-supplied arguments are not accepted.
 
 | Title | Host setup |
 | --- | --- |
-| WaW | **Launch WaW & copy match** launches without startup map arguments and prepares the selected setup in the clipboard. Paste it once the multiplayer menu is ready. |
+| WaW | **Launch WaW & copy mode** launches without startup arguments and copies only the mode. After submitting it separately at the fully loaded multiplayer menu, select **Mode entered: copy map** and submit the map separately. |
 | CoD 4 | Experimental **Launch selected match**, with CoD 4's distinct TDM code `war`. Use **Open game only** if startup map loading fails. |
 | BO2 | Guided setup in Multiplayer → Custom Games → Setup Game. Retail PC does not expose the classic console; no verified direct map/mode startup interface. |
 | MW2, AW, BO3 | Guided private/custom-game setup until title-specific integration is verified. |
 
 For CoD 4’s experimental automatic launch, Rally passes `+set dedicated 0`, the network-bind request and the corresponding `+set g_gametype ... +map ...` arguments. Solo launch requests a loopback bind (127.0.0.1); actual game versions may interpret or ignore parameters, so this is not a guarantee of network isolation. Party hosting requests the game's normal bind and explicitly prompts you to use a trusted private network. No firewall changes or port forwarding are performed. If the game is already open, or ignores the startup options, use **Open game only** or the normal private game menu; optional **Copy mode** and **Copy map** provide separate console commands to enter in your own local game, mode first. Do not paste them on public servers. Do not restart or terminate an existing game automatically.
 
-**WaW two-stage handoff (v0.1.8):** The user's retail WaW test confirmed that the private game menu works and that entering the mode and map commands after multiplayer initialization starts the match. Direct map loading on startup in v0.1.6 had crashed with an asset-pool error. The exact engine cause remains unverified. v0.1.7 therefore disabled all startup arguments for WaW; that preventive change intentionally did not create the match automatically.
+**WaW separate-command handoff (v0.1.9):** Retail WaW testing showed that the private game menu and separately entered console commands worked after multiplayer initialization. Startup map loading crashed in v0.1.6; a combined console line also crashed in v0.1.8. The precise cause inside the engine remains unverified. Rally no longer generates a combined line, and the command-copy helper rejects semicolons and line breaks.
 
-1. Select **Launch WaW & copy match**. Rally opens the normal executable and copies one locally generated console line, e.g. `/g_gametype tdm; map mp_castle`. WaW uses `tdm` for Team Deathmatch and `mp_suburban` for Upheaval. If a campaign process is detected, select Multiplayer; if the multiplayer process is detected, still wait until the menu has finished loading.
-2. At the multiplayer menu, enable/open the developer console, paste the prepared line, and press Enter once. If needed, the overlay's **Copy match again** button restores that command to the clipboard. The two original commands are available separately if the retail console does not accept the combined line.
-3. Verify the loaded map/mode, then confirm your ready state in Rally. This flow is for trusted private/local matches only.
+1. Select **Launch WaW & copy mode**. Rally opens the normal executable with zero extra arguments and copies only the mode command, e.g. `/g_gametype tdm`. Wait for the multiplayer menu to finish loading. If the campaign process is detected, select Multiplayer.
+2. Open the in-game console (~), paste the mode alone and press Enter. Wait for it to finish.
+3. In the launcher or overlay select **Mode entered: copy map**, then paste and enter the map command, e.g. `/map mp_castle`, separately. **Copy mode again** and **Copy map again** are available as needed. If the multiplayer process closes, the sequence resets. Never batch or paste the two commands together.
+4. Verify the loaded map/mode, then confirm your ready state in Rally. This flow is for trusted private/local matches only. The ordinary Start New Server menu remains a fallback.
 
-The combined line has not yet been tested inside the actual game. A process listing does not prove menu readiness. Rally does not use a timer to guess readiness, inject keyboard input, change game files, or execute a console command remotely. Fully unattended map loading is not implemented for retail WaW. Plutonium is not required for this retest.
+A process listing does not prove menu readiness or command execution. The copy step is explicitly initiated by the user; Rally never sends console input, uses a timing guess, edits game files, or accesses game memory. Fully unattended map loading remains unimplemented in retail WaW. Plutonium is not required for this test.
 
 Both the launcher and overlay show the expected mode/map. For a real host, explicitly check that the in-game selection matches before marking the session ready. This is human verification, not game state detection. The browser and simulated solo mode don't require this check. No game files, config patches, mods, memory hooks, or input injection are used.
 
@@ -212,7 +213,7 @@ Clients have opaque local profile tokens; server stores token hashes. The databa
 npm test
 ```
 
-Forty-three automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, Electron package preflight, multiplayer voting and confirmed results for WaW, AW, BO3 and BO2, plus the entire solo practice flow (including one WebSocket client), solo conversion permissions and isolation from persistent XP/history, plus local map/mode launch argument mapping, manual fallbacks and rejection of untrusted commands, and renderer host-only dispatch and readiness confirmation, including the WaW menu-first launch regression, combined command preparation, and campaign/multiplayer process classification. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
+Forty-five automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, Electron package preflight, multiplayer voting and confirmed results for WaW, AW, BO3 and BO2, plus the entire solo practice flow (including one WebSocket client), solo conversion permissions and isolation from persistent XP/history, plus local map/mode launch argument mapping, manual fallbacks and rejection of untrusted commands, and renderer host-only dispatch and readiness confirmation, including the WaW menu-first launch regression, separate-command handoff, rejection of combined or multiline commands, overlay progression, and campaign/multiplayer process classification. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
 
 The optional browser smoke test requires Playwright's own Chromium installation:
 

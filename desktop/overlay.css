@@ -3,3 +3,4 @@
 #selection{color:#d8e6cf;overflow-wrap:anywhere}.status{flex:1}button{flex-shrink:0;max-width:190px}
 
 [hidden]{display:none!important}#prepare{max-width:195px}
+#setupButtons{display:flex;flex-direction:column;flex-shrink:0;gap:5px}#setupButtons button{padding:8px 12px;max-width:210px}#repeatMode{background:#344550;color:#e9eff5}

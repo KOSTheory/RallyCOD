@@ -7,8 +7,8 @@ const canonicalUrl=value=>api&&value==='ws://localhost:4317/ws'?defaultUrl:value
 const savedUrl=localStorage.getItem('rally-server')||defaultUrl;
 let url=canonicalUrl(savedUrl),tokenKey=()=> 'rally-token:'+url;
 if(savedUrl!==url&&!localStorage.getItem(tokenKey())&&localStorage.getItem('rally-token:'+savedUrl))localStorage.setItem(tokenKey(),localStorage.getItem('rally-token:'+savedUrl));
-let token=localStorage.getItem(tokenKey()),socket,profile=null,lobby=null,games=[],installations={},demoInstalled=[],running=false,view='lobby',processTimer,overlaySignature='',connectionEpoch=0,simulatedSoloId=null,preparedMatchId=null,launchRequestedId=null,launchPendingId=null,processState='not-running';
-function resetMatchLaunch(){preparedMatchId=launchRequestedId=launchPendingId=null;processState='not-running';}
+let token=localStorage.getItem(tokenKey()),socket,profile=null,lobby=null,games=[],installations={},demoInstalled=[],running=false,view='lobby',processTimer,overlaySignature='',connectionEpoch=0,simulatedSoloId=null,setupStep=0,setupCopyPendingId=null,launchRequestedId=null,launchPendingId=null,processState='not-running';
+function resetMatchLaunch(){setupStep=0;setupCopyPendingId=launchRequestedId=launchPendingId=null;processState='not-running';}
 const game=id=>games.find(g=>g.id===id);
 const installed=()=>api?Object.keys(installations):demoInstalled;
 const showNotice=(text,success=false)=>{$('notice').hidden=false;$('notice').classList.toggle('success',success);$('notice').textContent=text};
@@ -128,12 +128,15 @@ function hostSetup(l,g){
  if(simulated)return '';
  let html='<div class="match-setup"><h3>Selected match</h3><div class="match-values"><div><span>Mode</span><strong>'+escapeHtml(mode)+'</strong></div><div><span>Map</span><strong>'+escapeHtml(l.map)+'</strong></div></div>';
  if(classic||menuFirst){
+  const blocked=!running||!!l.connection||setupCopyPendingId===l.id||launchPendingId===l.id;
   if(menuFirst){
-   const prepared=preparedMatchId===l.id;
-   html+='<div class="callout"><strong>Menu-first launch</strong> · '+(prepared?'The selected match was copied.':'Rally prepares the selected match for the in-game console.')+' Wait until the multiplayer menu is fully loaded. Open the console (~), paste the command below and press Enter once. Only do this in your own local/private game.</div><div class="setup-commands"><div><code>/g_gametype '+escapeHtml(setup.modeCodes[l.mode])+'; map '+escapeHtml(setup.mapCodes[l.map])+'</code>'+formButton(prepared?'Copy match again':'Copy selected match','prepare-match',!running||!!l.connection)+'</div></div><p class="muted">If your game does not accept both commands on one line, copy and enter them separately below. The game’s Start New Server menu is another fallback.</p>';
+   const next=setupStep===2?'Paste the map command and press Enter. Confirm the selected match loaded.':setupStep===1?'Paste the mode command and press Enter. Wait for it to finish before copying the map.':'Wait until the multiplayer menu is fully loaded, then copy and enter the mode.';
+   html+='<div class="callout"><strong>Menu-first launch — separate commands</strong><br>'+next+' Never combine these commands. Only use them in your own local/private game.</div>';
+   html+='<div class="setup-commands"><div><code>/g_gametype '+escapeHtml(setup.modeCodes[l.mode])+'</code>'+formButton(setupStep>=1?'Copy mode again':'Copy mode','copy-setup:0',blocked,'subtle')+'</div><div><code>/map '+escapeHtml(setup.mapCodes[l.map])+'</code>'+formButton(setupStep===2?'Copy map again':'Mode entered: copy map','copy-setup:1',blocked||setupStep===0)+'</div></div><p class="muted">Open the console (~) and submit the two commands in separate entries, mode first. You can also use Start New Server to select the match manually.</p>';
+  }else{
+   html+='<p class="muted">Launch selected match passes the voted mode and map to this game. If it is already running or ignores the launch arguments, use its private game menu or the console commands below. Only enter these in your own local game, never a public server.</p>';
+   html+='<div class="setup-commands"><div><code>/g_gametype '+escapeHtml(setup.modeCodes[l.mode])+'</code>'+formButton('Copy mode','copy-setup:0',blocked,'subtle')+'</div><div><code>/map '+escapeHtml(setup.mapCodes[l.map])+'</code>'+formButton('Copy map','copy-setup:1',blocked,'subtle')+'</div></div><p class="muted">Wait for multiplayer to load and enter mode first, then map, as separate commands.</p>';
   }
-  else html+='<p class="muted">Launch selected match passes the voted mode and map to this game. If it is already running or ignores the launch arguments, use its private game menu or the console commands below. Only enter these in your own local game, never a public server.</p>';
-  html+='<div class="setup-commands"><div><code>/g_gametype '+escapeHtml(setup.modeCodes[l.mode])+'</code>'+formButton('Copy mode','copy-setup:0',!running,'subtle')+'</div><div><code>/map '+escapeHtml(setup.mapCodes[l.map])+'</code>'+formButton('Copy map','copy-setup:1',!running,'subtle')+'</div></div><p class="muted">If using the console, wait at the multiplayer menu, enable the console in game options if needed, and apply mode first, then map. Use only a local/private match; do not run these commands in someone else’s server.</p>';
  }else{
   html+='<p class="muted">Manual setup: this client has no verified map/mode launch integration. Open '+escapeHtml(setup?.menu||'the private match menu')+' and choose the mode and map shown above. Add bots if the game supports them and you want to practice alone.</p>';
  }
@@ -146,7 +149,7 @@ function verifyHostSetup(){
 function hostLaunchButtons(l,g){
  if(!api)return '';
  const classic=g.setup?.strategy==='classic',disabled=running||processState==='campaign-process'||launchPendingId===l.id||!installed().includes(g.id);
- return formButton(classic?'Launch selected match':g.setup?.strategy==='console-after-menu'?'Launch '+g.short+' & copy match':'Launch '+g.short,'launch-match',disabled)+(classic?formButton('Open game only','launch',disabled,'subtle'):'');
+ return formButton(classic?'Launch selected match':g.setup?.strategy==='console-after-menu'?'Launch '+g.short+' & copy mode':'Launch '+g.short,'launch-match',disabled)+(classic?formButton('Open game only','launch',disabled,'subtle'):'');
 }
 function processLabel(l,simulated=false){
  if(simulated)return 'Simulated readiness';
@@ -245,9 +248,10 @@ async function checkProcess(){
  if(simulationAtStart!==!!(lobby?.test&&simulatedSoloId===lobbyId))return;
  const simulated=!!(active&&simulationAtStart);
  detected=!!(detected||simulated);
+ if(running&&!detected&&!simulated&&['not-running','campaign-process'].includes(nextState))setupStep=0;
  if(detected!==running||nextState!==processState){running=detected;processState=nextState;if(profile)renderLobby();}
  const ready=!!(active&&running&&lobby?.connection&&!lobby.players.find(p=>p.id===profile.id)?.loaded);
- const state={visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated,mode:lobby?.mode,map:lobby?.map,host:lobby?.hostId===profile?.id,prepared:!!(active&&preparedMatchId===lobbyId)};
+ const state={visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated,mode:lobby?.mode,map:lobby?.map,host:lobby?.hostId===profile?.id,setupStep:active&&!simulated?setupStep:0};
  const signature=JSON.stringify(state);
  if(signature!==overlaySignature){overlaySignature=signature;try{await api.overlay(state);}catch{overlaySignature='';}}
  }finally{processPollBusy=false;}
@@ -279,29 +283,29 @@ async function doAction(action){
     const result=await api.launchMatch(lobby.game,lobby.mode,lobby.map,lobby.test===true);
     if(lobby?.id!==current||lobby.phase!=='handshake'||result.status==='cancelled')return;
     launchRequestedId=current;
-    if(result.prepared===true)preparedMatchId=current;
-    const messages={'arguments-sent':'Selected map and mode sent to the game. Verify them after loading.',manual:'Game launch requested. Set the map and mode in its private/custom game menu.','menu-first':'WaW launched normally, and the selected match was copied. Wait for the multiplayer menu, then paste into the game console and press Enter.','already-open':'WaW is already open. Go to its multiplayer menu, open the console, paste the copied match command and press Enter.','already-running':'The game is already running. Use the private match menu or console commands.'};
+    setupStep=result.setupStep===1?1:0;
+    const messages={'arguments-sent':'Selected map and mode sent to the game. Verify them after loading.',manual:'Game launch requested. Set the map and mode in its private/custom game menu.','menu-first':'WaW launched normally. Only the mode command was copied. At the multiplayer menu, paste and press Enter. Then select Mode entered: copy map.','already-open':'WaW is already open. Paste and enter the copied mode command at the multiplayer menu, then copy the map separately.','already-running':'The game is already running. Use the private match menu or console commands.'};
     showNotice(messages[result.status]||'Check the game to verify setup.',true);
    }finally{
     if(launchPendingId===current)launchPendingId=null;
     if(lobby?.id===current){renderLobby();checkProcess();}
    }
  }
- else if(type==='prepare-match'){
-   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||!running||lobby.connection||simulatedSoloId===lobby.id||game(lobby.game)?.setup.strategy!=='console-after-menu')return;
-   const target=lobby.id;
-   await api.prepareMatch(lobby.game,lobby.mode,lobby.map,lobby.test===true);
-   if(lobby?.id!==target||lobby.phase!=='handshake')return;
-   preparedMatchId=target;renderLobby();checkProcess();
-   showNotice('Selected match copied. Only at your fully loaded multiplayer menu, open the console (~), paste and press Enter.',true);
- }
  else if(type==='copy-setup'){
-   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||!running||simulatedSoloId===lobby.id)return;
-   const target=lobby.id;
-   await api.copyMatchCommand(lobby.game,lobby.mode,lobby.map,lobby.test===true,Number(arg));
-   if(lobby?.id!==target||lobby.phase!=='handshake')return;
-   preparedMatchId=null;renderLobby();checkProcess();
-   showNotice('Command copied. Paste it into your own game console and press Enter.',true);
+   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||!running||lobby.connection||simulatedSoloId===lobby.id||setupCopyPendingId===lobby.id||launchPendingId===lobby.id)return;
+   if(!['0','1'].includes(arg))return;
+   const index=Number(arg),target=lobby.id,menuFirst=game(lobby.game)?.setup.strategy==='console-after-menu';
+   if(menuFirst&&index===1&&setupStep===0){showNotice('Copy and enter the mode command first.');return;}
+   setupCopyPendingId=target;renderLobby();
+   try{
+    await api.copyMatchCommand(lobby.game,lobby.mode,lobby.map,lobby.test===true,index);
+    if(lobby?.id!==target||lobby.phase!=='handshake'||simulatedSoloId===target||lobby.connection)return;
+    if(menuFirst)setupStep=index===0?1:2;
+    showNotice(index===0?'Mode copied. Enter it by itself at the multiplayer menu, before copying the map.':'Map copied. Paste and enter it separately, then verify the loaded map and mode.',true);
+   }finally{
+    if(setupCopyPendingId===target)setupCopyPendingId=null;
+    if(lobby?.id===target){renderLobby();checkProcess();}
+   }
  }
  else if(type==='launch'){if(api){await api.launch(lobby.game);showNotice('Game launch requested.',true);}else{running=true;renderLobby();}}
  else if(type==='loaded'){
@@ -383,7 +387,7 @@ async function init(){
   $('environment').textContent='Desktop · local manifest';installations=await api.installations();$('desktopSettings').hidden=false;
   const monitors=await api.monitors();$('monitor').innerHTML=monitors.map(m=>'<option value="'+m.id+'" '+(m.selected?'selected':'')+'>'+escapeHtml(m.label)+'</option>').join('');
   $('monitor').onchange=()=>api.setMonitor($('monitor').value);
-  api.onPrepare(()=>doAction('prepare-match'));api.onJoin(()=>doAction('loaded'));processTimer=setInterval(checkProcess,1500);
+  api.onPrepare(index=>{if([0,1].includes(index))doAction('copy-setup:'+index);});api.onJoin(()=>doAction('loaded'));processTimer=setInterval(checkProcess,1500);
  }else{
   try{demoInstalled=JSON.parse(localStorage.getItem('rally-demo')||'[]').filter(id=>game(id));}catch{demoInstalled=[];}
  }
