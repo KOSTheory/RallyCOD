@@ -113,3 +113,35 @@ test('full handshake and progression over WebSocket transport',{timeout:10000},a
   assert.equal(winner.profile.xp,150);assert.equal(other.profile.xp,100);
  }finally{p.ws.close();q.ws.close();await app.close();}
 });
+
+const adapterCases=[
+ {id:'waw',map:'Castle',strategy:'clipboard',value:'192.168.1.50:28960'},
+ {id:'aw',map:'Detroit',strategy:'manual',value:'Friend 123'},
+ {id:'bo3',map:'Combine',strategy:'manual',value:'Friend 123'},
+ {id:'bo2',map:'Raid',strategy:'manual',value:'Friend 123'}
+];
+for(const g of adapterCases)test(g.id+' registry supports voting, handshake and confirmed results',()=>{
+ const p=party([[g.id],[g.id]]);
+ try{
+  p.act(0,'start');assert.deepEqual(p.c.snapshot(p.ids[0]).options,[g.id]);
+  for(let i=0;i<2;i++)p.act(i,'vote',{choice:g.id});
+  assert.deepEqual(p.c.snapshot(p.ids[0]).options,['tdm','sd','ffa']);
+  for(let i=0;i<2;i++)p.act(i,'vote',{choice:'tdm'});
+  assert.ok(p.c.snapshot(p.ids[0]).options.includes(g.map));
+  for(let i=0;i<2;i++)p.act(i,'vote',{choice:g.map});
+  p.act(0,'offer',{volunteer:true,ping:30,upload:10});p.act(1,'offer',{volunteer:false});
+  assert.equal(p.l.phase,'handshake');
+  p.act(0,'session_up',{value:g.value});
+  assert.deepEqual(p.l.connection,{strategy:g.strategy,value:g.value});
+  p.act(0,'loaded');p.act(1,'loaded');assert.equal(p.l.phase,'playing');
+  p.act(0,'submit',{score:'75 - 60',winnerIds:[p.ids[0]]});
+  p.act(0,'confirm');p.act(1,'confirm');assert.equal(p.l.phase,'complete');
+  assert.equal(p.store.profile(p.ids[0]).xp,150);
+  assert.equal(p.store.profile(p.ids[1]).history[0].game,g.id);
+ }finally{p.store.close();}
+});
+test('mixed installed manifests include only common expanded titles',()=>{
+ const p=party([['bo2','waw','aw','bo3'],['bo3','waw'],['aw','waw','cod4']]);
+ try{p.act(0,'start');assert.deepEqual(p.c.snapshot(p.ids[0]).options,['waw']);assert.throws(()=>p.act(1,'vote',{choice:'aw'}),/available/);}
+ finally{p.store.close();}
+});

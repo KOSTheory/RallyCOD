@@ -78,9 +78,38 @@ function render(){
 function renderRoster(){
  $('players').innerHTML=lobby?lobby.players.map(p=>'<div class="player"><div class="avatar">'+escapeHtml(p.name.slice(0,2).toUpperCase())+'</div><div><strong>'+escapeHtml(p.name)+'</strong><small>'+[p.id===profile.id?'You':null,p.id===lobby.ownerId?'Leader':null,p.id===lobby.hostId?'Host':null,p.loaded?'Loaded':p.installed.length+' game(s)'].filter(Boolean).join(' · ')+'</small></div></div>').join(''):'<p class="muted">Create or join a private lobby to see your party.</p>';
 }
+const localTests=new Map();
 function renderGames(){
- $('gameNotice').textContent=api?'Choose a supported multiplayer executable. Only locally verified executable names are added to your manifest.':'Browser test mode: toggle simulated installations. There is no desktop file access or game launching in this preview.';
- $('gameCards').innerHTML=games.map(g=>'<article class="panel"><div class="gameyear">'+g.year+'</div><h3 class="game-title">'+escapeHtml(g.title)+'</h3><div class="filename">'+escapeHtml(api?installations[g.id]||g.executables.join(', '):g.executables.join(', '))+'</div><p class="badge">'+(installed().includes(g.id)?(api?'Installed':'Simulated installation'):'Not configured')+'</p>'+formButton(api?'Choose executable':installed().includes(g.id)?'Remove test installation':'Simulate installation','install:'+g.id,!!lobby&&lobby.phase!=='queue','subtle')+(api&&installations[g.id]?formButton('Remove','remove:'+g.id,!!lobby&&lobby.phase!=='queue','subtle'):'')+'</article>').join('');
+ const activeMatch=!!lobby&&!['queue','complete','cancelled'].includes(lobby.phase);
+ $('gameNotice').textContent=api?'Choose your local multiplayer executable. Test a launch or check a game you have opened manually without joining a lobby. No XP is awarded for a local test.':'Browser test mode: toggle simulated installations. There is no desktop file access or game launching in this preview.';
+ $('gameCards').innerHTML=games.map(g=>{
+   const configured=installed().includes(g.id),test=localTests.get(g.id),busy=!!test?.busy;
+   const description=api&&configured?installations[g.id]:g.executables.join(', ');
+   let buttons=formButton(api?'Choose executable':configured?'Remove test installation':'Simulate installation','install:'+g.id,!!lobby&&lobby.phase!=='queue'||busy,'subtle');
+   if(api&&configured){
+     buttons+=formButton('Remove','remove:'+g.id,!!lobby&&lobby.phase!=='queue'||busy,'subtle');
+     buttons+=formButton(busy?'Checking…':'Test launch','test-launch:'+g.id,activeMatch||busy);
+     buttons+=formButton('Check running','test-running:'+g.id,activeMatch||busy,'subtle');
+   }
+   return '<article class="panel"><div class="gameyear">'+g.year+'</div><h3 class="game-title">'+escapeHtml(g.title)+'</h3><div class="filename">'+escapeHtml(description)+'</div><p class="badge">'+(configured?(api?'Installed':'Simulated installation'):'Not configured')+'</p><div class="game-actions">'+buttons+'</div>'+(api&&configured&&test?'<p class="muted game-test-status" role="status">'+escapeHtml(test.message)+'</p>':'')+'</article>';
+ }).join('');
+}
+async function testInstallation(id,launch){
+ if(!api||!installations[id]||localTests.get(id)?.busy||lobby&&!['queue','complete','cancelled'].includes(lobby.phase))return;
+ localTests.set(id,{busy:true,message:launch?'Requesting launch and checking the process…':'Checking the process…'});renderGames();
+ try{
+   if(launch)await api.launch(id);
+   let detected=await api.running(id);
+   if(launch&&!detected){
+     const deadline=Date.now()+8000;
+     while(!detected&&Date.now()<deadline&&installations[id]){
+       await new Promise(r=>setTimeout(r,1000));
+       detected=await api.running(id);
+     }
+   }
+   localTests.set(id,{busy:false,message:detected?'Game process detected. Local test successful.':launch?'Launch requested; process not detected yet. Open the game manually if needed, then select Check running.':'No matching game process detected. Open the game, then check again.'});
+ }catch(error){localTests.set(id,{busy:false,message:'Test failed: '+(error.message||String(error))});}
+ renderGames();
 }
 function renderProfile(){
  if(!profile)return;
@@ -159,7 +188,9 @@ async function doAction(action){
  const [type,...rest]=action.split(':'),arg=rest.join(':');hideNotice();
  try{
  if(['games','profile','lobby'].includes(type)){view=type;render();return;}
+ if(type==='test-launch'||type==='test-running'){await testInstallation(arg,type==='test-launch');return;}
  if(type==='install'||type==='remove'){
+  localTests.delete(arg);
   if(api){installations=type==='install'?await api.choose(arg):await api.remove(arg);}
   else {demoInstalled=demoInstalled.includes(arg)?demoInstalled.filter(x=>x!==arg):[...demoInstalled,arg];localStorage.setItem('rally-demo',JSON.stringify(demoInstalled));}
   if(lobby?.phase==='queue')send('manifest',{installed:installed()});render();return;

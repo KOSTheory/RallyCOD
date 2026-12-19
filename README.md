@@ -1,4 +1,4 @@
-# RallyCOD — Private Multiplayer Coordinator (0.1.3)
+# RallyCOD — Private Multiplayer Coordinator (0.1.4)
 
 **Rally** is a provisional interface name for the project. This is an original launcher and private session coordinator, not a game or an engine merger. This public repository contains only the application source, general setup instructions, and automated tests.
 
@@ -68,7 +68,7 @@ Use the same exact folder path as before if you want to preserve the existing El
 
 #### Publishing newer builds
 
-Update the stable semantic version in `package.json` (for example `0.1.4`), update the displayed fallback version in the HTML and release notes, run `npm test`, then commit and push to `main`. The updater discovers versions on the branch; it will not install commits that have no version increase. Do not force-push the release branch. Keep local databases, credentials, installer files, and developer notes out of Git. The update preferences and download/launch state are locally ignored under `.rally-updates/`. When a reproducible npm lockfile is ready, it should be reviewed and committed intentionally (the current source ignores generated local lockfiles).
+Update the stable semantic version in `package.json` (for example `0.1.5`), update the displayed fallback version in the HTML and release notes, run `npm test`, then commit and push to `main`. The updater discovers versions on the branch; it will not install commits that have no version increase. Do not force-push the release branch. Keep local databases, credentials, installer files, and developer notes out of Git. The update preferences and download/launch state are locally ignored under `.rally-updates/`. When a reproducible npm lockfile is ready, it should be reviewed and committed intentionally (the current source ignores generated local lockfiles).
 
 ### Coordinator startup
 
@@ -103,10 +103,15 @@ The desktop uses Electron with an isolated preload and a local, bundled frontend
 
 ### First Windows test
 
+Version 0.1.4 adds World at War, Advanced Warfare and Black Ops III alongside Black Ops II, CoD 4 and MW2. In **Game installations**, select the appropriate executable and then use **Test launch** or open the game through its original launcher and use **Check running**. This local process check does not require another player; it does not join a match, show the lobby overlay or award XP. For BO3, select Multiplayer in the game after launch. If launching directly fails (for example a storefront client must launch the game), open it normally and check the process. Real game connectivity remains to be tested.
+
+Use the same Rally build on both sides of a private multiplayer test. Older coordinators do not recognize newly added game IDs.
+
+
 - Configure the verified local multiplayer executable in Game installations for each player. Ensure you own the games and use compatible versions; name checking is not digital ownership or file integrity verification.
 - Start a private lobby; launch the selected executable using the launcher and verify that the process is detected by Windows `tasklist`. Actual game files are never included in this project.
 - Configure the preferred overlay monitor under Connection settings. The native window is separate, always on top, and does not hook/inject into the game. Use windowed or borderless game mode if exclusive fullscreen obscures it.
-- For CoD 4, the host must create the private game manually and enter its IPv4/port; the non-host pastes the copied `/connect` command into the console. For MW2 and BO2, manually send/accept the normal in-game/Steam invite. The launcher never executes host-supplied strings.
+- For CoD 4 and WaW, the host must create the private game manually and enter its IPv4/port; the non-host pastes the copied `/connect` command into the console. For MW2, BO2, AW and BO3, manually send/accept the normal in-game/Steam invite. The launcher never executes host-supplied strings.
 - In the overlay or launcher, confirm loaded only once the main menu is ready. Gameplay and in-game verification remain manual. This first build does not know whether a player actually entered or completed a game.
 
 ### Trusted LAN testing
@@ -120,13 +125,18 @@ npm start
 
 This uses unencrypted WebSockets. Do not expose it to the internet or enable router port forwarding. To use two Windows desktops on a trusted network, in the second client's Connection settings enter `ws://<trusted-coordinator-LAN-IP>:4317/ws`. Both clients must connect to the same coordinator. Only open the port on a trusted private network if necessary. The browser preview works at the coordinator's own HTTP address rather than as a remotely privileged client. A production coordinator requires authentication hardening, TLS/WSS, stricter origin policy, deployment controls and security review first.
 
-## Initial game adapter registry
+## Supported game adapter registry
 
 | Game | Executable name | Join method | Stat source |
 | --- | --- | --- | --- |
 | Call of Duty 4: Modern Warfare (2007) | iw3mp.exe | Validated IPv4/port → clipboard | Tier 3 |
 | Modern Warfare 2 (2009, original) | iw4mp.exe | Manual in-game invite | Tier 3 |
 | Black Ops II (2012) | t6mp.exe | Manual in-game invite | Tier 3 |
+| World at War (2008) | CoDWaWmp.exe | Validated IPv4/port → clipboard | Tier 3 |
+| Advanced Warfare (2014) | s1_mp64_ship.exe | Manual in-game invite | Tier 3 |
+| Black Ops III (2015) | blackops3.exe | Manual in-game invite | Tier 3 |
+
+The added adapters expose an initial base-game multiplayer selection for Team Deathmatch, Search & Destroy and Free-for-All. DLC, Zombies, automatic game-mode selection and additional titles are not implemented here. The executable names are based on the Steam configurations for [WaW](https://steamdb.info/app/10090/config/), [AW multiplayer](https://steamdb.info/app/209660/config/) and [BO3](https://steamdb.info/app/311210/config/).
 
 The historical names and initial map/mode list follow the specification and are illustrative, not validated against every retail, Steam, or community-client version. No proprietary assets are bundled. Registry: `public/games.json`.
 
@@ -165,7 +175,7 @@ Clients have opaque local profile tokens; server stores token hashes. The databa
 npm test
 ```
 
-Twenty-one automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, and Electron package preflight. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
+Twenty-six automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, Electron package preflight, plus multiplayer voting and confirmed results for WaW, AW, BO3 and BO2. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
 
 The optional browser smoke test requires Playwright's own Chromium installation:
 
@@ -180,6 +190,6 @@ This script is included but was not successfully run in the supplied environment
 
 - **Phase 1 validation:** test actual Windows launches/monitor behavior with legally installed games, verify title-specific compatibility and invite instructions, then add UI regression coverage; harden auth/access and connection loss.
 - **Phase 1 extension:** public queue only after security review; party management and queue matching, explicit cancellation/rejoin policies; packaging and reproducible dependency lockfile.
-- **Phase 2:** local plain-text log watching for classic titles; expand registry through Black Ops III; game version/path/hash warnings.
+- **Phase 2:** local plain-text log watching for classic titles; add additional titles from the original 2003–2015 scope; game version/path/hash warnings.
 - **Phase 3:** scoreboard screenshot OCR with correction/confirmation; cross-game challenges, leaderboard, prestige and head-to-head history.
 
