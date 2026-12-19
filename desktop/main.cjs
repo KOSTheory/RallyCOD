@@ -123,7 +123,7 @@ app.whenReady().then(async()=>{
    if(result.response!==1)return {status:'cancelled'};
   }
   const started=await spawnGame(id,plan.args);
-  return {status:started?(plan.strategy==='classic'?'arguments-sent':'manual'):'already-running'};
+  return {status:started?(plan.strategy==='classic'?'arguments-sent':plan.strategy==='console-after-menu'?'menu-first':'manual'):'already-running'};
  });
  handle('copy-match-command',(id,mode,map,solo,index)=>{
   const plan=matchPlan(id,mode,map,solo);

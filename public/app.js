@@ -122,12 +122,14 @@ function renderProfile(){
 const stages=[['queue','Party'],['vote_game','Game'],['vote_mode','Mode'],['vote_map','Map'],['host_election','Host'],['handshake','Launch'],['playing','Play'],['pending_results','Results'],['complete','Complete']];
 function hostSetup(l,g){
  const mode=g.modes.find(m=>m.id===l.mode).name,setup=g.setup;
- const classic=setup?.strategy==='classic';
+ const classic=setup?.strategy==='classic',menuFirst=setup?.strategy==='console-after-menu';
  const simulated=!api||(l.test&&simulatedSoloId===l.id);
  if(simulated)return '';
  let html='<div class="match-setup"><h3>Selected match</h3><div class="match-values"><div><span>Mode</span><strong>'+escapeHtml(mode)+'</strong></div><div><span>Map</span><strong>'+escapeHtml(l.map)+'</strong></div></div>';
- if(classic){
-  html+='<p class="muted">Launch selected match passes the voted mode and map to this game. If it is already running or ignores the launch arguments, use its private game menu or the console commands below. Only enter these in your own local game, never a public server.</p><div class="setup-commands"><div><code>/g_gametype '+escapeHtml(setup.modeCodes[l.mode])+'</code>'+formButton('Copy mode','copy-setup:0',!running,'subtle')+'</div><div><code>/map '+escapeHtml(setup.mapCodes[l.map])+'</code>'+formButton('Copy map','copy-setup:1',!running,'subtle')+'</div></div><p class="muted">Apply mode first, then map. The game may need its console enabled. For solo testing use a local/private match.</p>';
+ if(classic||menuFirst){
+  if(menuFirst)html+='<div class="callout"><strong>Menu-first launch</strong> · Automatic map loading at startup is disabled for WaW after a reported game crash. Wait until the multiplayer main menu has finished loading. For your first retest, use Start New Server and select the map/mode in the game menu; keep it local/private. The console is an optional separate test.</div>';
+  else html+='<p class="muted">Launch selected match passes the voted mode and map to this game. If it is already running or ignores the launch arguments, use its private game menu or the console commands below. Only enter these in your own local game, never a public server.</p>';
+  html+='<div class="setup-commands"><div><code>/g_gametype '+escapeHtml(setup.modeCodes[l.mode])+'</code>'+formButton('Copy mode','copy-setup:0',!running,'subtle')+'</div><div><code>/map '+escapeHtml(setup.mapCodes[l.map])+'</code>'+formButton('Copy map','copy-setup:1',!running,'subtle')+'</div></div><p class="muted">If using the console, wait at the multiplayer menu, enable the console in game options if needed, and apply mode first, then map. Use only a local/private match; do not run these commands in someone else’s server.</p>';
  }else{
   html+='<p class="muted">Manual setup: this client has no verified map/mode launch integration. Open '+escapeHtml(setup?.menu||'the private match menu')+' and choose the mode and map shown above. Add bots if the game supports them and you want to practice alone.</p>';
  }
@@ -140,7 +142,7 @@ function verifyHostSetup(){
 function hostLaunchButtons(l,g){
  if(!api)return '';
  const classic=g.setup?.strategy==='classic',disabled=running||!installed().includes(g.id);
- return formButton(classic?'Launch selected match':'Launch '+g.short,'launch-match',disabled)+(classic?formButton('Open game only','launch',disabled,'subtle'):'');
+ return formButton(classic?'Launch selected match':g.setup?.strategy==='console-after-menu'?'Launch '+g.short+' normally':'Launch '+g.short,'launch-match',disabled)+(classic?formButton('Open game only','launch',disabled,'subtle'):'');
 }
 function renderLobby(){
  if(!profile)return;
@@ -250,7 +252,7 @@ async function doAction(action){
    const current=lobby.id;
    const result=await api.launchMatch(lobby.game,lobby.mode,lobby.map,lobby.test===true);
    if(lobby?.id!==current||lobby.phase!=='handshake'||result.status==='cancelled')return;
-   const messages={'arguments-sent':'Selected map and mode sent to the game. Verify them after loading.',manual:'Game launch requested. Set the map and mode in its private/custom game menu.','already-running':'The game is already running. Use the private match menu or console commands.'};
+   const messages={'arguments-sent':'Selected map and mode sent to the game. Verify them after loading.',manual:'Game launch requested. Set the map and mode in its private/custom game menu.','menu-first':'Normal multiplayer launch requested with no map-loading arguments. Wait for the menu before setting up the selected private match.','already-running':'The game is already running. Use the private match menu or console commands.'};
    showNotice(messages[result.status]||'Check the game to verify setup.',true);checkProcess();
  }
  else if(type==='copy-setup'){

@@ -1,4 +1,4 @@
-# RallyCOD — Private Multiplayer Coordinator (0.1.6)
+# RallyCOD — Private Multiplayer Coordinator (0.1.7)
 
 **Rally** is a provisional interface name for the project. This is an original launcher and private session coordinator, not a game or an engine merger. This public repository contains only the application source, general setup instructions, and automated tests.
 
@@ -68,7 +68,7 @@ Use the same exact folder path as before if you want to preserve the existing El
 
 #### Publishing newer builds
 
-Update the stable semantic version in `package.json` (for example `0.1.7`), update the displayed fallback version in the HTML and release notes, run `npm test`, then commit and push to `main`. The updater discovers versions on the branch; it will not install commits that have no version increase. Do not force-push the release branch. Keep local databases, credentials, installer files, and developer notes out of Git. The update preferences and download/launch state are locally ignored under `.rally-updates/`. When a reproducible npm lockfile is ready, it should be reviewed and committed intentionally (the current source ignores generated local lockfiles).
+Update the stable semantic version in `package.json` (for example `0.1.8`), update the displayed fallback version in the HTML and release notes, run `npm test`, then commit and push to `main`. The updater discovers versions on the branch; it will not install commits that have no version increase. Do not force-push the release branch. Keep local databases, credentials, installer files, and developer notes out of Git. The update preferences and download/launch state are locally ignored under `.rally-updates/`. When a reproducible npm lockfile is ready, it should be reviewed and committed intentionally (the current source ignores generated local lockfiles).
 
 ### Coordinator startup
 
@@ -95,24 +95,26 @@ You do not need another player to exercise the complete Rally lobby workflow. Co
 
 1. Select **Start solo test** on Session lobby. If you already created a private lobby and are on **Waiting for your party**, use the same button there while you are its only player.
 2. Choose your game, mode and map. Each choice advances immediately. Select **Host solo test**.
-3. Select **Launch selected match** (WaW / CoD 4) or **Launch [game]** (other titles) to test the real local executable, or **Simulate game ready** to test just Rally without opening a game. If you launched normally through Steam, Rally also checks for its running process.
+3. Select **Launch selected match** (CoD 4), **Launch WaW normally** (WaW), or **Launch [game]** (other titles) to test the real local executable, or **Simulate game ready** to test just Rally without opening a game. If you launched normally through Steam, Rally also checks for its running process.
 4. For a real launch, verify the chosen mode/map in-game and check the confirmation box. Select **Mark test session ready**, then **I'm Loaded / Continue Test** in the launcher or desktop overlay. No endpoint is needed for solo practice. Manual-setup titles require you to create the selected custom game in their own menus if you want to test real gameplay.
 5. Enter a practice score, submit it, confirm results, then select **Finish test**.
 
 A solo test is labeled throughout the flow, cannot be joined by another player and does not award XP or write a match to history. The normal private multiplayer lobby still requires at least two players. Simulated readiness tests Rally's interface, not actual game launch, connection or multiplayer compatibility. A real launch can validate local process detection and overlay behavior, but does not validate remote multiplayer or automatically play a match.
 
-### Match setup integration (v0.1.6)
+### Match setup integration (v0.1.7)
 
 The host's launch action now uses the lobby's locked game, mode, and map. Guests still launch normally and join the host. Only the game codes from the bundled registry can enter a command or argument list; arbitrary commands and user-supplied arguments are not accepted.
 
 | Title | Host setup |
 | --- | --- |
-| WaW | **Launch selected match** requests a listen game with the selected mode/map (e.g. TDM / Castle). WaW uses `tdm` for Team Deathmatch and `mp_suburban` for Upheaval. |
-| CoD 4 | Same launch path, with CoD 4's distinct TDM code `war`. |
+| WaW | **Launch WaW normally** sends no startup arguments. Configure the voted selection after the multiplayer menu loads. WaW uses `tdm` for Team Deathmatch and `mp_suburban` for Upheaval; clipboard console commands are optional. |
+| CoD 4 | Experimental **Launch selected match**, with CoD 4's distinct TDM code `war`. Use **Open game only** if startup map loading fails. |
 | BO2 | Guided setup in Multiplayer → Custom Games → Setup Game. Retail PC does not expose the classic console; no verified direct map/mode startup interface. |
 | MW2, AW, BO3 | Guided private/custom-game setup until title-specific integration is verified. |
 
-For the classic titles, Rally passes `+set dedicated 0`, the network-bind request and the corresponding `+set g_gametype ... +map ...` arguments. Solo launch requests a loopback bind (127.0.0.1); actual game versions may interpret or ignore parameters, so this is not a guarantee of network isolation. Party hosting requests the game's normal bind and explicitly prompts you to use a trusted private network. No firewall changes or port forwarding are performed. If the game is already open, or ignores the startup options, use **Open game only** or the normal private game menu; optional **Copy mode** and **Copy map** provide separate console commands to enter in your own local game, mode first. Do not paste them on public servers. Do not restart or terminate an existing game automatically.
+For CoD 4’s experimental automatic launch, Rally passes `+set dedicated 0`, the network-bind request and the corresponding `+set g_gametype ... +map ...` arguments. Solo launch requests a loopback bind (127.0.0.1); actual game versions may interpret or ignore parameters, so this is not a guarantee of network isolation. Party hosting requests the game's normal bind and explicitly prompts you to use a trusted private network. No firewall changes or port forwarding are performed. If the game is already open, or ignores the startup options, use **Open game only** or the normal private game menu; optional **Copy mode** and **Copy map** provide separate console commands to enter in your own local game, mode first. Do not paste them on public servers. Do not restart or terminate an existing game automatically.
+
+**WaW crash mitigation (v0.1.7):** A retail WaW test of Castle with automatic startup map loading reported an asset-pool error: `Exceeded limit of 1 'game_map_mp' assets.` The underlying cause is not established. Rally now sends zero arguments to WaW for both practice and party hosting, matching the ordinary executable launch. First test Castle / TDM using the game's normal private/LAN menu after it has loaded. If that succeeds, test the separate console commands only from the already-loaded multiplayer menu in a subsequent local test. If native menu loading also fails, try the same map through the original storefront launcher and verify the game installation using that storefront's repair function; do not modify asset pools or game files. Plutonium integration is not implemented yet and is not required for this retest.
 
 Both the launcher and overlay show the expected mode/map. For a real host, explicitly check that the in-game selection matches before marking the session ready. This is human verification, not game state detection. The browser and simulated solo mode don't require this check. No game files, config patches, mods, memory hooks, or input injection are used.
 
@@ -204,7 +206,7 @@ Clients have opaque local profile tokens; server stores token hashes. The databa
 npm test
 ```
 
-Thirty-five automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, Electron package preflight, multiplayer voting and confirmed results for WaW, AW, BO3 and BO2, plus the entire solo practice flow (including one WebSocket client), solo conversion permissions and isolation from persistent XP/history, plus local map/mode launch argument mapping, manual fallbacks and rejection of untrusted commands, and renderer host-only dispatch and readiness confirmation. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
+Thirty-six automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, Electron package preflight, multiplayer voting and confirmed results for WaW, AW, BO3 and BO2, plus the entire solo practice flow (including one WebSocket client), solo conversion permissions and isolation from persistent XP/history, plus local map/mode launch argument mapping, manual fallbacks and rejection of untrusted commands, and renderer host-only dispatch and readiness confirmation, including the WaW menu-first launch regression. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
 
 The optional browser smoke test requires Playwright's own Chromium installation:
 

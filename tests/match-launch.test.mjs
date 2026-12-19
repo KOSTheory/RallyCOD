@@ -5,9 +5,12 @@ import {games} from '../src/registry.mjs';
 const require=createRequire(import.meta.url);
 const {matchPlan}=require('../desktop/match-launch.cjs');
 
-test('WaW uses actual engine codes and requests a playable loopback match for solo practice',()=>{
- assert.deepEqual(matchPlan('waw','tdm','Castle',true).args,
-   ['+set','dedicated','0','+set','net_ip','127.0.0.1','+set','g_gametype','tdm','+map','mp_castle']);
+test('WaW launches without startup arguments for both practice and party hosts, retaining known console codes',()=>{
+ for(const solo of [true,false]){
+  assert.deepEqual(matchPlan('waw','tdm','Castle',solo).args,[]);
+  assert.equal(matchPlan('waw','tdm','Castle',solo).strategy,'console-after-menu');
+  assert.deepEqual(matchPlan('waw','tdm','Castle',solo).commands,['/g_gametype tdm','/map mp_castle']);
+ }
  assert.deepEqual(matchPlan('waw','sd','Upheaval',true).commands,['/g_gametype sd','/map mp_suburban']);
  assert.deepEqual(matchPlan('waw','ffa','Dome',true).commands,['/g_gametype dm','/map mp_dome']);
 });
@@ -19,9 +22,11 @@ test('every registered classic vote option has a valid local mapping; later game
  for(const g of games)for(const mode of g.modes)for(const map of mode.maps){
   const p=matchPlan(g.id,mode.id,map,true);
   assert.equal(p.mode,mode.name);assert.equal(p.map,map);
-  if(['waw','cod4'].includes(g.id)){
+  if(g.id==='cod4'){
    assert.equal(p.strategy,'classic');assert.match(p.args.at(-1),/^mp_[a-z0-9_]+$/);
    assert.equal(p.commands.length,2);
+  }else if(g.id==='waw'){
+   assert.equal(p.strategy,'console-after-menu');assert.deepEqual(p.args,[]);assert.equal(p.commands.length,2);
   }else{
    assert.equal(p.strategy,'manual');
    assert.deepEqual(p.args,[]);assert.deepEqual(p.commands,[]);

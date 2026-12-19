@@ -10,7 +10,7 @@ const source=readFileSync(new URL('../public/app.js',import.meta.url),'utf8').sp
 function renderer(){
  const calls=[],messages=[],nodes=new Map();
  const node=id=>{if(!nodes.has(id))nodes.set(id,{checked:false,classList:{toggle(){}},hidden:false,textContent:''});return nodes.get(id);};
- const api={launchMatch:async(...args)=>{calls.push(args);return{status:'arguments-sent'};},copyMatchCommand:async(...args)=>calls.push(args)};
+ const api={launchMatch:async(...args)=>{calls.push(args);return{status:'menu-first'};},copyMatchCommand:async(...args)=>calls.push(args)};
  const ctx=vm.createContext({window:{rallyDesktop:api},location:{protocol:'file:'},localStorage:{getItem:()=>null},document:{getElementById:node},WebSocket:{OPEN:1},registry:games,messages});
  vm.runInContext(source,ctx);
  vm.runInContext(`games=registry;profile={id:'me'};lobby={id:'l',game:'waw',mode:'tdm',map:'Castle',test:true,phase:'handshake',hostId:'me'};socket={readyState:1,send:s=>messages.push(JSON.parse(s))};checkProcess=async()=>{};running=true;`,ctx);
@@ -36,4 +36,13 @@ test('real solo setup requires human verification; simulation can continue witho
  r.node('matchVerified').checked=false;r.run("simulatedSoloId=lobby.id");
  await r.run("doAction('solo-session-up')");
  assert.equal(r.messages[1].type,'session_up');
+});
+
+test('WaW host gets the normal menu launch and console fallbacks instead of direct map loading',()=>{
+ const r=renderer();
+ const buttons=r.run("installations={waw:'C:/CoDWaWmp.exe'};running=false;hostLaunchButtons(lobby,game('waw'))");
+ assert.match(buttons,/Launch WaW normally/);assert.doesNotMatch(buttons,/Launch selected match/);
+ const setup=r.run("hostSetup(lobby,game('waw'))");
+ assert.match(setup,/Menu-first launch/);assert.match(setup,/Start New Server/);
+ assert.match(setup,/g_gametype tdm/);assert.match(setup,/map mp_castle/);
 });
