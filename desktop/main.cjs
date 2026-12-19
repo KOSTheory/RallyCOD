@@ -8,6 +8,7 @@ const {isIP}=require('node:net');
 const {promisify}=require('node:util');
 const exec=promisify(execFile);
 const games=require('../public/games.json');
+const {matchPlan}=require('./match-launch.cjs');
 const {LocalCoordinator}=require('./local-coordinator.cjs');
 const localCoordinator=new LocalCoordinator();
 const {UpdateManager}=require('../scripts/git-updater.cjs');
@@ -50,11 +51,14 @@ function lock(win){
 function placeOverlay(){
  if(!overlay)return;
  const d=screen.getAllDisplays().find(d=>String(d.id)===monitorId)||screen.getPrimaryDisplay();
- const w=Math.min(480,d.workArea.width),h=88;
+ const w=Math.min(580,d.workArea.width),h=102;
  overlay.setBounds({x:d.workArea.x+Math.round((d.workArea.width-w)/2),y:d.workArea.y+12,width:w,height:h});
 }
 function setOverlay(state){
- overlayState={visible:state?.visible===true,ready:state?.ready===true,game:games.find(g=>g.short===state?.game)?.short||'',sessionUp:state?.sessionUp===true,test:state?.test===true,simulated:state?.test===true&&state?.simulated===true};
+ const g=games.find(g=>g.short===state?.game);
+ const mode=g?.modes.find(m=>m.id===state?.mode);
+ const selection=mode?.maps.includes(state?.map)?mode.name+' · '+state.map:'';
+ overlayState={visible:state?.visible===true,ready:state?.ready===true,game:g?.short||'',selection,host:state?.host===true,sessionUp:state?.sessionUp===true,test:state?.test===true,simulated:state?.test===true&&state?.simulated===true};
  if(!overlay)return;
  if(overlayState.visible){
    placeOverlay();overlay.webContents.send('overlay-state',overlayState);
@@ -64,7 +68,7 @@ function setOverlay(state){
 async function createWindows(){
  const webPreferences={contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true};
  main=new BrowserWindow({width:1230,height:800,minWidth:720,minHeight:560,backgroundColor:'#10151c',title:'Rally — Classic Multiplayer',webPreferences:{...webPreferences,preload:path.join(__dirname,'preload.cjs')}});
- overlay=new BrowserWindow({width:480,height:88,show:false,frame:false,alwaysOnTop:true,skipTaskbar:true,resizable:false,backgroundColor:'#19212b',webPreferences:{...webPreferences,preload:path.join(__dirname,'overlay-preload.cjs')}});
+ overlay=new BrowserWindow({width:580,height:102,show:false,frame:false,alwaysOnTop:true,skipTaskbar:true,resizable:false,backgroundColor:'#19212b',webPreferences:{...webPreferences,preload:path.join(__dirname,'overlay-preload.cjs')}});
  lock(main);lock(overlay);
  await overlay.loadFile(path.join(__dirname,'overlay.html'));
  overlay.webContents.on('did-finish-load',()=>overlay.webContents.send('overlay-state',overlayState));
@@ -102,14 +106,29 @@ app.whenReady().then(async()=>{
  });
  handle('remove',id=>{adapter(id);delete settings.paths[id];save();return installations();});
  handle('running',id=>running(id));
- handle('launch',async id=>{
+ async function spawnGame(id,args=[]){
   if(process.platform!=='win32')throw Error('Game launching is Windows-only.');
   const file=verify(id,settings.paths[id]);
-  if(await running(id))return true;
+  if(await running(id))return false;
   await new Promise((resolve,reject)=>{
-   const child=spawn(file,[],{cwd:path.dirname(file),detached:true,stdio:'ignore',shell:false,windowsHide:false});
+   const child=spawn(file,args,{cwd:path.dirname(file),detached:true,stdio:'ignore',shell:false,windowsHide:false});
    child.once('error',reject);child.once('spawn',()=>{child.unref();resolve();});
   });return true;
+ }
+ handle('launch',async id=>{await spawnGame(id);return true;});
+ handle('launch-match',async (id,mode,map,solo)=>{
+  const plan=matchPlan(id,mode,map,solo);
+  if(plan.strategy==='classic'&&!solo){
+   const result=await dialog.showMessageBox(main,{type:'warning',title:'Start a local listen match?',message:plan.mode+' · '+plan.map,detail:'Only host on a trusted private network. Rally does not configure firewall rules, passwords, or port forwarding. If you prefer to set up a private game yourself, use Open game only.',buttons:['Cancel','Launch selected match'],defaultId:0,cancelId:0});
+   if(result.response!==1)return {status:'cancelled'};
+  }
+  const started=await spawnGame(id,plan.args);
+  return {status:started?(plan.strategy==='classic'?'arguments-sent':'manual'):'already-running'};
+ });
+ handle('copy-match-command',(id,mode,map,solo,index)=>{
+  const plan=matchPlan(id,mode,map,solo);
+  if(![0,1].includes(index)||!plan.commands[index])throw Error('No console command for this selection.');
+  clipboard.writeText(plan.commands[index]);return true;
  });
  handle('copy-connection',value=>{
   if(typeof value!=='string'||value.length>32)throw Error('Invalid endpoint.');

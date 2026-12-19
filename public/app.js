@@ -120,6 +120,28 @@ function renderProfile(){
  $('xpProgress').parentElement.outerHTML='<progress max="500" value="'+(profile.xp%500)+'" aria-label="Experience progress" ></progress>';
 }
 const stages=[['queue','Party'],['vote_game','Game'],['vote_mode','Mode'],['vote_map','Map'],['host_election','Host'],['handshake','Launch'],['playing','Play'],['pending_results','Results'],['complete','Complete']];
+function hostSetup(l,g){
+ const mode=g.modes.find(m=>m.id===l.mode).name,setup=g.setup;
+ const classic=setup?.strategy==='classic';
+ const simulated=!api||(l.test&&simulatedSoloId===l.id);
+ if(simulated)return '';
+ let html='<div class="match-setup"><h3>Selected match</h3><div class="match-values"><div><span>Mode</span><strong>'+escapeHtml(mode)+'</strong></div><div><span>Map</span><strong>'+escapeHtml(l.map)+'</strong></div></div>';
+ if(classic){
+  html+='<p class="muted">Launch selected match passes the voted mode and map to this game. If it is already running or ignores the launch arguments, use its private game menu or the console commands below. Only enter these in your own local game, never a public server.</p><div class="setup-commands"><div><code>/g_gametype '+escapeHtml(setup.modeCodes[l.mode])+'</code>'+formButton('Copy mode','copy-setup:0',!running,'subtle')+'</div><div><code>/map '+escapeHtml(setup.mapCodes[l.map])+'</code>'+formButton('Copy map','copy-setup:1',!running,'subtle')+'</div></div><p class="muted">Apply mode first, then map. The game may need its console enabled. For solo testing use a local/private match.</p>';
+ }else{
+  html+='<p class="muted">Manual setup: this client has no verified map/mode launch integration. Open '+escapeHtml(setup?.menu||'the private match menu')+' and choose the mode and map shown above. Add bots if the game supports them and you want to practice alone.</p>';
+ }
+ if(!l.connection)html+='<label class="check"><input id="matchVerified" type="checkbox" '+(!running?'disabled':'')+' required>I have checked the selected map and mode in my own game.</label>';
+ return html+'</div>';
+}
+function verifyHostSetup(){
+ if(api&&!(lobby?.test&&simulatedSoloId===lobby.id)&&!$('matchVerified')?.checked)throw Error('Check the selected map and mode in-game, then tick the confirmation first.');
+}
+function hostLaunchButtons(l,g){
+ if(!api)return '';
+ const classic=g.setup?.strategy==='classic',disabled=running||!installed().includes(g.id);
+ return formButton(classic?'Launch selected match':'Launch '+g.short,'launch-match',disabled)+(classic?formButton('Open game only','launch',disabled,'subtle'):'');
+}
 function renderLobby(){
  if(!profile)return;
  const root=$('lobbyContent');
@@ -150,17 +172,18 @@ function renderLobby(){
   html+='<div class="panel"><h2>Host election</h2><p>Volunteer to host if you can. Lowest reported ping wins, with highest upload as a tiebreaker.</p><p>'+l.players.filter(p=>p.offer).length+' of '+l.players.length+' responded.</p><form id="offerForm"><div class="row"><div><label for="ping">Ping (ms)</label><input id="ping" type="number" min="0" max="2000" required value="30"></div><div><label for="upload">Upload (Mbps)</label><input id="upload" type="number" min="0" max="10000" required value="10"></div></div><div class="actions"><button>Volunteer</button>'+formButton('Pass','pass',false,'subtle')+'</div></form>'+(self.offer?'<p class="muted">Response recorded. You may update it until election completes.</p>':'')+(l.players.every(p=>p.offer&&!p.offer.volunteer)?'<p class="danger">At least one player must volunteer.</p>':'')+'</div>';
  }else if(l.phase==='handshake'&&solo){
   const simulated=simulatedSoloId===l.id;
-  html+='<div class="panel"><h2>Test the game launch</h2><p>Launch the game for a real process and overlay test, or simulate readiness to test just Rally. You do not need to create an in-game lobby or enter a server address.</p><div class="actions">'+
-    (api?formButton('Launch '+g.short,'launch',running||!installed().includes(g.id)):'' )+
+  html+='<div class="panel"><h2>Test the game launch</h2><p>Launch the selected game to test a real match, or simulate readiness to test just Rally. No server address is needed for solo practice.</p><div class="actions">'+
+    hostLaunchButtons(l,g)+
     formButton(simulated?'Simulated game ready':'Simulate game ready','solo-simulate',simulated||running,'subtle')+
     (simulated&&api?formButton('Use real game instead','solo-real',false,'subtle'):'')+
     '<span class="muted">'+(simulated?'Simulated readiness':running?'Real game detected':'Waiting for game process')+'</span></div>';
+  html+=hostSetup(l,g);
   if(!l.connection)html+='<div class="actions">'+formButton('Mark test session ready','solo-session-up',!running)+'</div>';
-  else html+='<div class="callout">Local practice session ready. No game-server connection will be made.</div>'+formButton(self.loaded?'Ready ✓':"I’m Loaded / Continue Test",'loaded',!running||self.loaded);
+  else html+='<div class="callout">Practice session ready. Rally will not dispatch a remote game connection.</div>'+formButton(self.loaded?'Ready ✓':"I’m Loaded / Continue Test",'loaded',!running||self.loaded);
   html+='</div>';
  }else if(l.phase==='handshake'){
-  html+='<div class="panel"><h2>'+ (isHost?'Prepare the session':'Launch your game')+'</h2><p>'+ (isHost?'Launch the game and manually set up the selected lobby.':'Host: '+escapeHtml(l.players.find(p=>p.id===l.hostId)?.name))+'</p><div class="actions">'+formButton(api?'Launch '+g.short:'Simulate running game','launch',running||!installed().includes(g.id))+'<span class="muted">'+(running?'Game detected':api?'Waiting for game process':'Waiting for simulation')+'</span></div>';
-  if(isHost&&!l.connection)html+='<form id="upForm"><label for="hostValue">'+(g.connection==='clipboard'?'Private server IPv4:port':'Your invite display name')+'</label><input id="hostValue" required placeholder="'+(g.connection==='clipboard'?'192.168.1.10:28960':'Host display name')+'"><div class="actions"><button '+(!running?'disabled':'')+'>Session is up</button></div></form>';
+  html+='<div class="panel"><h2>'+ (isHost?'Prepare the session':'Launch your game')+'</h2><p>'+ (isHost?'Launch the game and verify the selected private match is ready.':'Host: '+escapeHtml(l.players.find(p=>p.id===l.hostId)?.name))+'</p><div class="actions">'+(isHost&&api?hostLaunchButtons(l,g):formButton(api?'Launch '+g.short:'Simulate running game','launch',running||!installed().includes(g.id)))+'<span class="muted">'+(running?'Game detected':api?'Waiting for game process':'Waiting for simulation')+'</span></div>';
+  if(isHost&&!l.connection)html+=hostSetup(l,g)+'<form id="upForm"><label for="hostValue">'+(g.connection==='clipboard'?'Private server IPv4:port':'Your invite display name')+'</label><input id="hostValue" required placeholder="'+(g.connection==='clipboard'?'192.168.1.10:28960':'Host display name')+'"><div class="actions"><button '+(!running?'disabled':'')+'>Session is up</button></div></form>';
   if(!l.connection&&!isHost)html+='<p>Waiting for host to confirm that the session is up.</p>';
   if(l.connection){
    html+='<div class="callout">'+(l.connection.strategy==='clipboard'?'Private host endpoint: ':'Request an in-game invite from ')+escapeHtml(l.connection.value)+'</div><p>Confirm when your game has loaded to its menu. '+(isHost?'Keep the host lobby open.':l.connection.strategy==='clipboard'?'The connection command will be copied for you to paste into the game console.':'Accept the host’s invite using the game’s normal interface.')+'</p>'+formButton(self.loaded?'Ready ✓':"I’m Loaded / Join Session",'loaded',!running||self.loaded);
@@ -182,10 +205,10 @@ function renderLobby(){
  const values=[...root.querySelectorAll('input')].map(el=>({id:el.id,name:el.name,value:el.value,checked:el.checked,type:el.type}));
  const previousPhase=root.dataset.phase;root.innerHTML=html;root.dataset.phase=l.phase;
  if(previousPhase===l.phase){
-   for(const v of values){const el=v.id?$(v.id):[...root.querySelectorAll('input')].find(i=>i.name===v.name&&i.value===v.value);if(el){if(v.type==='checkbox')el.checked=v.checked;else el.value=v.value;}}
+   for(const v of values){const el=v.id?$(v.id):[...root.querySelectorAll('input')].find(i=>i.name===v.name&&i.value===v.value);if(el){if(v.type==='checkbox')el.checked=!el.disabled&&v.checked;else el.value=v.value;}}
  }
  if($('offerForm'))$('offerForm').onsubmit=e=>{e.preventDefault();send('offer',{volunteer:true,ping:Number($('ping').value),upload:Number($('upload').value)});};
- if($('upForm'))$('upForm').onsubmit=e=>{e.preventDefault();send('session_up',{value:$('hostValue').value});};
+ if($('upForm'))$('upForm').onsubmit=e=>{e.preventDefault();try{verifyHostSetup();send('session_up',{value:$('hostValue').value});}catch(error){showNotice(error.message);}};
  if($('resultsForm'))$('resultsForm').onsubmit=e=>{e.preventDefault();send('submit',{score:$('score').value,winnerIds:[...document.querySelectorAll('[name=winner]:checked')].map(x=>x.value)});};
 }
 async function checkProcess(){
@@ -199,7 +222,7 @@ async function checkProcess(){
  detected=!!(detected||simulated);
  if(detected!==running){running=detected;if(profile)renderLobby();}
  const ready=!!(active&&running&&lobby?.connection&&!lobby.players.find(p=>p.id===profile.id)?.loaded);
- const state={visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated};
+ const state={visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated,mode:lobby?.mode,map:lobby?.map,host:lobby?.hostId===profile?.id};
  const signature=JSON.stringify(state);
  if(signature!==overlaySignature){overlaySignature=signature;try{await api.overlay(state);}catch{}}
 }
@@ -218,10 +241,23 @@ async function doAction(action){
  else if(type==='solo-host'){if(lobby?.test)send('offer',{volunteer:true,ping:0,upload:0});}
  else if(type==='solo-simulate'){if(lobby?.test&&lobby.phase==='handshake'){simulatedSoloId=lobby.id;running=true;renderLobby();checkProcess();}}
  else if(type==='solo-real'){if(lobby?.test){simulatedSoloId=null;running=false;renderLobby();checkProcess();}}
- else if(type==='solo-session-up'){if(lobby?.test&&running)send('session_up');}
+ else if(type==='solo-session-up'){if(lobby?.test&&lobby.phase==='handshake'&&lobby.hostId===profile.id&&running){verifyHostSetup();send('session_up');}}
  else if(type==='vote')send('vote',{choice:arg});
  else if(type==='pass')send('offer',{volunteer:false});
  else if(type==='copycode'){if(api)await api.copyCode(lobby.code);else await navigator.clipboard.writeText(lobby.code);showNotice('Lobby code copied.',true);}
+ else if(type==='launch-match'){
+   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id)return;
+   const current=lobby.id;
+   const result=await api.launchMatch(lobby.game,lobby.mode,lobby.map,lobby.test===true);
+   if(lobby?.id!==current||lobby.phase!=='handshake'||result.status==='cancelled')return;
+   const messages={'arguments-sent':'Selected map and mode sent to the game. Verify them after loading.',manual:'Game launch requested. Set the map and mode in its private/custom game menu.','already-running':'The game is already running. Use the private match menu or console commands.'};
+   showNotice(messages[result.status]||'Check the game to verify setup.',true);checkProcess();
+ }
+ else if(type==='copy-setup'){
+   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||!running)return;
+   await api.copyMatchCommand(lobby.game,lobby.mode,lobby.map,lobby.test===true,Number(arg));
+   showNotice('Command copied. Paste it into your own game console and press Enter.',true);
+ }
  else if(type==='launch'){if(api){await api.launch(lobby.game);showNotice('Game launch requested.',true);}else{running=true;renderLobby();}}
  else if(type==='loaded'){
    if(!lobby?.connection||!running)return;

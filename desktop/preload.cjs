@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('rallyDesktop',{
  remove:id=>ipcRenderer.invoke('remove',id),
  running:id=>ipcRenderer.invoke('running',id),
  launch:id=>ipcRenderer.invoke('launch',id),
+ launchMatch:(id,mode,map,solo)=>ipcRenderer.invoke('launch-match',id,mode,map,solo),
+ copyMatchCommand:(id,mode,map,solo,index)=>ipcRenderer.invoke('copy-match-command',id,mode,map,solo,index),
  copyConnection:value=>ipcRenderer.invoke('copy-connection',value),
  copyCode:value=>ipcRenderer.invoke('copy-code',value),
  monitors:()=>ipcRenderer.invoke('monitors'),

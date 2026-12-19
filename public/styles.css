@@ -9,3 +9,5 @@ progress{width:100%;height:10px;accent-color:var(--accent)}
 .game-actions{display:flex;flex-wrap:wrap;gap:7px}.game-actions button{font-size:12px;padding:9px 10px}.game-test-status{margin:12px 0 0;overflow-wrap:anywhere}
 
 .solo-banner{border-left-color:var(--accent);background:#203327;color:#d1eac7}
+
+.match-setup{border:1px solid var(--border);background:#141c25;padding:16px;margin:18px 0;border-radius:8px}.match-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}.match-values>div{padding:10px 12px;background:var(--card);border-radius:6px}.match-values span,.match-values strong{display:block}.match-values span{color:var(--muted);font-size:11px;margin-bottom:4px}.match-values strong{overflow-wrap:anywhere}.setup-commands>div{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0d141c;padding:8px;border-radius:6px;margin:6px 0;flex-wrap:wrap}.setup-commands code{overflow-wrap:anywhere;color:var(--accent)}.setup-commands button{font-size:12px;padding:7px 10px}.match-setup .check input{flex-shrink:0}
