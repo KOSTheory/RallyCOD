@@ -1,4 +1,4 @@
-# RallyCOD — Private Multiplayer Coordinator (0.1.9)
+# RallyCOD — Private Multiplayer Coordinator (0.2.0)
 
 **Rally** is a provisional interface name for the project. This is an original launcher and private session coordinator, not a game or an engine merger. This public repository contains only the application source, general setup instructions, and automated tests.
 
@@ -213,7 +213,7 @@ Clients have opaque local profile tokens; server stores token hashes. The databa
 npm test
 ```
 
-Forty-five automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, Electron package preflight, multiplayer voting and confirmed results for WaW, AW, BO3 and BO2, plus the entire solo practice flow (including one WebSocket client), solo conversion permissions and isolation from persistent XP/history, plus local map/mode launch argument mapping, manual fallbacks and rejection of untrusted commands, and renderer host-only dispatch and readiness confirmation, including the WaW menu-first launch regression, separate-command handoff, rejection of combined or multiline commands, overlay progression, and campaign/multiplayer process classification. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
+The automated tests cover the shared game filter, full voting and handshake, host and phase access checks, strict connection sanitation, explicit majority and result correction, duplicate-XP prevention, SQLite restart, profile reconnection, full two-player WebSocket progression, automatic local coordinator startup and file-origin login, identity persistence across managed restarts, reuse of an already running coordinator, port conflict handling, missing Node diagnostics, Git update detection, scheduling, automatic update, database preservation, changed-origin protection, divergent history, dependency-install recovery, Electron package preflight, multiplayer voting and confirmed results for WaW, AW, BO3 and BO2, plus the entire solo practice flow (including one WebSocket client), solo conversion permissions and isolation from persistent XP/history, plus local map/mode launch argument mapping, manual fallbacks and rejection of untrusted commands, and renderer host-only dispatch and readiness confirmation, including the WaW menu-first launch regression, separate-command handoff, rejection of combined or multiline commands, overlay progression, and campaign/multiplayer process classification. The tests passed in the supplied Linux development environment. Native Windows execution and real game connectivity were **not** tested.
 
 The optional browser smoke test requires Playwright's own Chromium installation:
 
@@ -231,3 +231,11 @@ The script covers both the two-player and simulated solo workflows, but was not 
 - **Phase 2:** local plain-text log watching for classic titles; add additional titles from the original 2003–2015 scope; game version/path/hash warnings.
 - **Phase 3:** scoreboard screenshot OCR with correction/confirmation; cross-game challenges, leaderboard, prestige and head-to-head history.
 
+
+## Launch providers in 0.2.0
+
+Update the coordinator and all party members together. Under Game installations choose the original multiplayer executable, then link your own trusted launcher for each game. Plutonium (plutonium.exe) opens its normal launcher for WaW and BO2. Select T4 or T6 multiplayer there. For Advanced Warfare choose alterware-launcher.exe in the game's directory. Rally requests s1-mod. These experimental integrations require existing legitimate installations and any authentication the client requires. Rally checks filenames and locations only. It does not install clients or verify ownership, version or server compatibility.
+
+Community preferred offers the community client first, then Original / Steam. Community only excludes the original executable from voting. Original only excludes community clients. Only the common provider names are used in matchmaking. Local paths stay on the desktop. Voting locks the shared provider. If launch fails, cancel and revise the party settings before voting again. The original route launches the configured executable, which may invoke Steam.
+
+Community readiness is manual. Confirm the multiplayer menu in Rally and set up the agreed private match yourself. The overlay relies on that confirmation. No server provisioning or automatic community joining is included. Browser simulations and older participants advertise original only. WaW's separate console steps apply to the original client.

@@ -8,12 +8,32 @@ const savedUrl=localStorage.getItem('rally-server')||defaultUrl;
 let url=canonicalUrl(savedUrl),tokenKey=()=> 'rally-token:'+url;
 if(savedUrl!==url&&!localStorage.getItem(tokenKey())&&localStorage.getItem('rally-token:'+savedUrl))localStorage.setItem(tokenKey(),localStorage.getItem('rally-token:'+savedUrl));
 let token=localStorage.getItem(tokenKey()),socket,profile=null,lobby=null,games=[],installations={},demoInstalled=[],running=false,view='lobby',processTimer,overlaySignature='',connectionEpoch=0,simulatedSoloId=null,setupStep=0,setupCopyPendingId=null,launchRequestedId=null,launchPendingId=null,processState='not-running';
-function resetMatchLaunch(){setupStep=0;setupCopyPendingId=launchRequestedId=launchPendingId=null;processState='not-running';}
+function resetMatchLaunch(){confirmedClient=null;setupStep=0;setupCopyPendingId=launchRequestedId=launchPendingId=null;processState='not-running';}
 const game=id=>games.find(g=>g.id===id);
-const installed=()=>api?Object.keys(installations):demoInstalled;
+let clientFiles={},confirmedClient=null;
+const policy=id=>localStorage.getItem('provider:'+id)||'prefer';
+function providers(id){
+ const c=game(id)?.community;
+ if(!api||!c)return ['original'];
+ if(policy(id)==='original')return ['original'];
+ const list=clientFiles[id]?[c]:[];
+ if(policy(id)!=='only')list.push('original');
+ return list;
+}
+const installed=()=>api?Object.keys(installations).filter(id=>providers(id).length):demoInstalled;
+const community=l=>!!l?.provider&&l.provider!=='original';
+const clientName=c=>c==='original'?'Original / Steam':c;
+function providerControls(g){
+ if(!api||!g.community||!installations[g.id])return '';
+ const id=g.id,locked=!!lobby&&lobby.phase!=='queue';
+ return '<hr><strong>'+g.community+'</strong><p class="filename">'+escapeHtml(clientFiles[id]||'No launcher configured')+'</p><div class="game-actions">'+formButton('Choose launcher','client:'+id,locked,'subtle')+(clientFiles[id]?formButton('Unlink','unlink:'+id,locked,'subtle'):'')+'</div><label>Lobby client<select data-provider="'+id+'" '+(locked?'disabled':'')+'>'+[['prefer','Community preferred'],['only','Community only'],['original','Original only']].map(([v,t])=>'<option value="'+v+'" '+(policy(id)===v?'selected':'')+'>'+t+'</option>').join('')+'</select></label><small>'+escapeHtml(providers(id).map(clientName).join(' → ')||'Excluded until configured')+'</small>';
+}
+function communityControls(l,g){
+ return '<p>Open '+escapeHtml(l.provider)+' and select '+escapeHtml(g.short)+' multiplayer. Confirm once the menu loads. Use a private match or server with the selected settings.</p>'+formButton('Open '+l.provider,'open-client',running||!clientFiles[g.id])+formButton(running?'Menu confirmed':'Multiplayer menu ready','client-ready',running||!clientFiles[g.id],'subtle');
+}
 const showNotice=(text,success=false)=>{$('notice').hidden=false;$('notice').classList.toggle('success',success);$('notice').textContent=text};
 const hideNotice=()=>{$('notice').hidden=true;};
-function send(type,payload={}){if(socket?.readyState!==WebSocket.OPEN){showNotice('Not connected to the coordinator. Reconnect in settings.');return;}socket.send(JSON.stringify({type,...payload}));}
+function send(type,payload={}){if(socket?.readyState!==WebSocket.OPEN){showNotice('Not connected to the coordinator. Reconnect in settings.');return;}if(payload.installed)payload.clients=Object.fromEntries(payload.installed.map(id=>[id,providers(id)]));socket.send(JSON.stringify({type,...payload}));}
 const localMode=()=>!!api&&url===defaultUrl;
 const directFile=()=>!api&&location.protocol==='file:';
 function connectionStatus(text,online=false){$('status').textContent=text;$('statusDot').classList.toggle('online',online);}
@@ -83,17 +103,17 @@ function renderRoster(){
 const localTests=new Map();
 function renderGames(){
  const activeMatch=!!lobby&&!['queue','complete','cancelled'].includes(lobby.phase);
- $('gameNotice').textContent=api?'Choose your local multiplayer executable. Test a launch or check a game you have opened manually without joining a lobby. No XP is awarded for a local test.':'Browser test mode: toggle simulated installations. There is no desktop file access or game launching in this preview.';
+ $('gameNotice').textContent=api?'Choose the base multiplayer executable first, then link a trusted community launcher. Community preferred allows Original / Steam when a party member lacks the launcher. Community only excludes that fallback. Local tests use the original game.':'Browser test mode: toggle simulated installations. There is no desktop file access or game launching in this preview.';
  $('gameCards').innerHTML=games.map(g=>{
-   const configured=installed().includes(g.id),test=localTests.get(g.id),busy=!!test?.busy;
+   const configured=api?!!installations[g.id]:installed().includes(g.id),test=localTests.get(g.id),busy=!!test?.busy;
    const description=api&&configured?installations[g.id]:g.executables.join(', ');
    let buttons=formButton(api?'Choose executable':configured?'Remove test installation':'Simulate installation','install:'+g.id,!!lobby&&lobby.phase!=='queue'||busy,'subtle');
    if(api&&configured){
      buttons+=formButton('Remove','remove:'+g.id,!!lobby&&lobby.phase!=='queue'||busy,'subtle');
-     buttons+=formButton(busy?'Checking…':'Test launch','test-launch:'+g.id,activeMatch||busy);
+     buttons+=formButton(busy?'Checking…':'Test original','test-launch:'+g.id,activeMatch||busy);
      buttons+=formButton('Check running','test-running:'+g.id,activeMatch||busy,'subtle');
    }
-   return '<article class="panel"><div class="gameyear">'+g.year+'</div><h3 class="game-title">'+escapeHtml(g.title)+'</h3><div class="filename">'+escapeHtml(description)+'</div><p class="badge">'+(configured?(api?'Installed':'Simulated installation'):'Not configured')+'</p><div class="game-actions">'+buttons+'</div>'+(api&&configured&&test?'<p class="muted game-test-status" role="status">'+escapeHtml(test.message)+'</p>':'')+'</article>';
+   return '<article class="panel"><div class="gameyear">'+g.year+'</div><h3 class="game-title">'+escapeHtml(g.title)+'</h3><div class="filename">'+escapeHtml(description)+'</div><p class="badge">'+(configured?(api?'Installed':'Simulated installation'):'Not configured')+'</p><div class="game-actions">'+buttons+'</div>'+providerControls(g)+(api&&configured&&test?'<p class="muted game-test-status" role="status">'+escapeHtml(test.message)+'</p>':'')+'</article>';
  }).join('');
 }
 async function testInstallation(id,launch){
@@ -127,7 +147,7 @@ function hostSetup(l,g){
  const simulated=!api||(l.test&&simulatedSoloId===l.id);
  if(simulated)return '';
  let html='<div class="match-setup"><h3>Selected match</h3><div class="match-values"><div><span>Mode</span><strong>'+escapeHtml(mode)+'</strong></div><div><span>Map</span><strong>'+escapeHtml(l.map)+'</strong></div></div>';
- if(classic||menuFirst){
+ if(community(l)){html+='<p>Configure the voted mode and map in your community client or server. Rally cannot verify these settings automatically.</p>';}else if(classic||menuFirst){
   const blocked=!running||!!l.connection||setupCopyPendingId===l.id||launchPendingId===l.id;
   if(menuFirst){
    const next=setupStep===2?'Paste the map command and press Enter. Confirm the selected match loaded.':setupStep===1?'Paste the mode command and press Enter. Wait for it to finish before copying the map.':'Wait until the multiplayer menu is fully loaded, then copy and enter the mode.';
@@ -147,12 +167,14 @@ function verifyHostSetup(){
  if(api&&!(lobby?.test&&simulatedSoloId===lobby.id)&&!$('matchVerified')?.checked)throw Error('Check the selected map and mode in-game, then tick the confirmation first.');
 }
 function hostLaunchButtons(l,g){
+ if(community(l))return communityControls(l,g);
  if(!api)return '';
  const classic=g.setup?.strategy==='classic',disabled=running||processState==='campaign-process'||launchPendingId===l.id||!installed().includes(g.id);
  return formButton(classic?'Launch selected match':g.setup?.strategy==='console-after-menu'?'Launch '+g.short+' & copy mode':'Launch '+g.short,'launch-match',disabled)+(classic?formButton('Open game only','launch',disabled,'subtle'):'');
 }
 function processLabel(l,simulated=false){
  if(simulated)return 'Simulated readiness';
+ if(community(l))return running?'Manually confirmed':'Waiting for menu confirmation';
  if(!api)return running?'Game detected':'Waiting for simulation';
  if(processState==='campaign-process')return 'Campaign detected · select Multiplayer in WaW';
  if(running)return l.game==='waw'?'Multiplayer process detected · wait for its menu':'Game detected';
@@ -174,14 +196,14 @@ function renderLobby(){
  const active=stages.findIndex(x=>x[0]===l.phase);
  let html='<div class="steps">'+stages.map(([id,name],i)=>'<div class="step '+(i===active?'active':i<active?'done':'')+'">'+name+'</div>').join('')+'</div>';
  if(solo)html+='<div class="callout solo-banner"><strong>Solo test session</strong> · Practice only; no XP or match history.</div>';
- if(g)html+='<div class="callout"><strong>'+escapeHtml(g.short)+'</strong>'+ (l.mode?' · '+escapeHtml(g.modes.find(m=>m.id===l.mode).name):'')+(l.map?' · '+escapeHtml(l.map):'')+'</div>';
+ if(g)html+='<div class="callout"><strong>'+escapeHtml(g.short)+'</strong> · '+escapeHtml(clientName(l.provider||'original'))+ (l.mode?' · '+escapeHtml(g.modes.find(m=>m.id===l.mode).name):'')+(l.map?' · '+escapeHtml(l.map):'')+'</div>';
  if(l.phase==='queue'){
-  const common=games.filter(g=>l.players.every(p=>p.installed.includes(g.id)));
-  html+='<div class="panel"><h2>Waiting for your party</h2><p>Give this code only to people you trust.</p><div class="row"><span class="code">'+l.code+'</span>'+formButton('Copy code','copycode',false,'subtle')+'</div><h3>Common installations</h3><p>'+escapeHtml(common.map(x=>x.short).join(' · ')||'No common titles')+'</p><div class="actions">'+(isOwner?formButton('Start voting','start',l.players.length<2||!common.length)+(l.players.length===1?formButton('Start solo test','start_solo',!common.length,'subtle'):''):'')+formButton('Leave lobby','leave',false,'subtle')+'</div></div>';
+  const common=games.filter(g=>l.shared?l.shared[g.id]:l.players.every(p=>p.installed.includes(g.id)));
+  html+='<div class="panel"><h2>Waiting for your party</h2><p>Give this code only to people you trust.</p><div class="row"><span class="code">'+l.code+'</span>'+formButton('Copy code','copycode',false,'subtle')+'</div><h3>Common installations</h3><p>'+escapeHtml(common.map(x=>x.short+' — '+clientName(l.shared?.[x.id]||'original')).join(' · ')||'No common game and client. Check Game installations.')+'</p><div class="actions">'+(isOwner?formButton('Start voting','start',l.players.length<2||!common.length)+(l.players.length===1?formButton('Start solo test','start_solo',!common.length,'subtle'):''):'')+formButton('Leave lobby','leave',false,'subtle')+'</div></div>';
  } else if(l.phase.startsWith('vote_')){
   const labels={vote_game:'Choose a game',vote_mode:'Choose a mode',vote_map:'Choose a map'};
   html+='<div class="panel"><h2>'+labels[l.phase]+'</h2><p>'+(solo?'Choose an option to continue.':Object.keys(l.votes).length+' of '+l.players.length+' voted. Voting closes when everyone has voted; ties follow registry order.')+'</p><div class="cards">'+l.options.map(o=>{
-    const title=l.phase==='vote_game'?game(o).title:l.phase==='vote_mode'?g.modes.find(m=>m.id===o).name:o;
+    const title=l.phase==='vote_game'?game(o).title+(api?' · '+clientName(l.shared?.[o]||'original'):''):l.phase==='vote_mode'?g.modes.find(m=>m.id===o).name:o;
     return formButton(solo?title:title+' · '+Object.values(l.votes).filter(x=>x===o).length+' votes','vote:'+o,false,'choice '+(l.votes[profile.id]===o?'selected':''));
   }).join('')+'</div></div>';
  } else if(l.phase==='host_election'&&solo){
@@ -200,7 +222,7 @@ function renderLobby(){
   else html+='<div class="callout">Practice session ready. Rally will not dispatch a remote game connection.</div>'+formButton(self.loaded?'Ready ✓':"I’m Loaded / Continue Test",'loaded',!running||self.loaded);
   html+='</div>';
  }else if(l.phase==='handshake'){
-  html+='<div class="panel"><h2>'+ (isHost?'Prepare the session':'Launch your game')+'</h2><p>'+ (isHost?'Launch the game and verify the selected private match is ready.':'Host: '+escapeHtml(l.players.find(p=>p.id===l.hostId)?.name))+'</p><div class="actions">'+(isHost&&api?hostLaunchButtons(l,g):formButton(api?'Launch '+g.short:'Simulate running game','launch',running||!installed().includes(g.id)))+'<span class="muted">'+processLabel(l)+'</span></div>';
+  html+='<div class="panel"><h2>'+ (isHost?'Prepare the session':'Launch your game')+'</h2><p>'+ (isHost?'Launch the game and verify the selected private match is ready.':'Host: '+escapeHtml(l.players.find(p=>p.id===l.hostId)?.name))+'</p><div class="actions">'+((isHost||community(l))&&api?hostLaunchButtons(l,g):formButton(api?'Launch '+g.short:'Simulate running game','launch',running||!installed().includes(g.id)))+'<span class="muted">'+processLabel(l)+'</span></div>';
   if(isHost&&!l.connection)html+=hostSetup(l,g)+'<form id="upForm"><label for="hostValue">'+(g.connection==='clipboard'?'Private server IPv4:port':'Your invite display name')+'</label><input id="hostValue" required placeholder="'+(g.connection==='clipboard'?'192.168.1.10:28960':'Host display name')+'"><div class="actions"><button '+(!running?'disabled':'')+'>Session is up</button></div></form>';
   if(!l.connection&&!isHost)html+='<p>Waiting for host to confirm that the session is up.</p>';
   if(l.connection){
@@ -239,7 +261,7 @@ async function checkProcess(){
  let detected=false,nextState='not-running';
  if(active&&selected&&!simulationAtStart){
   try{
-   nextState=selected==='waw'?await api.gameStatus(selected):await api.running(selected)?'multiplayer-process':'not-running';
+   nextState=community(lobby)?(confirmedClient===lobbyId?'multiplayer-process':'not-running'):selected==='waw'?await api.gameStatus(selected):await api.running(selected)?'multiplayer-process':'not-running';
    detected=nextState==='multiplayer-process';
   }catch{nextState='unavailable';}
  }
@@ -251,7 +273,7 @@ async function checkProcess(){
  if(running&&!detected&&!simulated&&['not-running','campaign-process'].includes(nextState))setupStep=0;
  if(detected!==running||nextState!==processState){running=detected;processState=nextState;if(profile)renderLobby();}
  const ready=!!(active&&running&&lobby?.connection&&!lobby.players.find(p=>p.id===profile.id)?.loaded);
- const state={visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated,mode:lobby?.mode,map:lobby?.map,host:lobby?.hostId===profile?.id,setupStep:active&&!simulated?setupStep:0};
+ const state={community:community(lobby),visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated,mode:lobby?.mode,map:lobby?.map,host:lobby?.hostId===profile?.id,setupStep:active&&!simulated?setupStep:0};
  const signature=JSON.stringify(state);
  if(signature!==overlaySignature){overlaySignature=signature;try{await api.overlay(state);}catch{overlaySignature='';}}
  }finally{processPollBusy=false;}
@@ -261,9 +283,21 @@ async function doAction(action){
  try{
  if(['games','profile','lobby'].includes(type)){view=type;render();return;}
  if(type==='test-launch'||type==='test-running'){await testInstallation(arg,type==='test-launch');return;}
+ if(type==='client'||type==='unlink'){
+  if(!api||lobby&&lobby.phase!=='queue')return;
+  clientFiles=type==='client'?await api.chooseClient(arg):await api.removeClient(arg);
+  if(lobby?.phase==='queue')send('manifest',{installed:installed()});render();return;
+ }
+ if(['launch','launch-match'].includes(type)&&api&&lobby&&!community(lobby)&&!providers(lobby.game).includes('original'))throw Error('Original client disabled. Update the coordinator and rejoin.');
+ if(type==='open-client'||type==='client-ready'){
+  if(!api||lobby?.phase!=='handshake'||!community(lobby)||!providers(lobby.game).includes(lobby.provider))throw Error('Client unavailable. Return to the lobby to choose a shared client.');
+  if(type==='open-client'){await api.openClient(lobby.game);showNotice('Launcher opened. Select the agreed multiplayer game.',true);}
+  else{confirmedClient=lobby.id;running=true;renderLobby();checkProcess();}
+  return;
+ }
  if(type==='install'||type==='remove'){
   localTests.delete(arg);
-  if(api){installations=type==='install'?await api.choose(arg):await api.remove(arg);}
+  if(api){installations=type==='install'?await api.choose(arg):await api.remove(arg);clientFiles=await api.clients();}
   else {demoInstalled=demoInstalled.includes(arg)?demoInstalled.filter(x=>x!==arg):[...demoInstalled,arg];localStorage.setItem('rally-demo',JSON.stringify(demoInstalled));}
   if(lobby?.phase==='queue')send('manifest',{installed:installed()});render();return;
  }
@@ -276,7 +310,7 @@ async function doAction(action){
  else if(type==='pass')send('offer',{volunteer:false});
  else if(type==='copycode'){if(api)await api.copyCode(lobby.code);else await navigator.clipboard.writeText(lobby.code);showNotice('Lobby code copied.',true);}
  else if(type==='launch-match'){
-   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||launchPendingId===lobby.id||simulatedSoloId===lobby.id)return;
+   if(!api||community(lobby)||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||launchPendingId===lobby.id||simulatedSoloId===lobby.id)return;
    const current=lobby.id;
    launchPendingId=current;renderLobby();
    try{
@@ -292,7 +326,7 @@ async function doAction(action){
    }
  }
  else if(type==='copy-setup'){
-   if(!api||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||!running||lobby.connection||simulatedSoloId===lobby.id||setupCopyPendingId===lobby.id||launchPendingId===lobby.id)return;
+   if(!api||community(lobby)||lobby?.phase!=='handshake'||lobby.hostId!==profile.id||!running||lobby.connection||simulatedSoloId===lobby.id||setupCopyPendingId===lobby.id||launchPendingId===lobby.id)return;
    if(!['0','1'].includes(arg))return;
    const index=Number(arg),target=lobby.id,menuFirst=game(lobby.game)?.setup.strategy==='console-after-menu';
    if(menuFirst&&index===1&&setupStep===0){showNotice('Copy and enter the mode command first.');return;}
@@ -307,11 +341,11 @@ async function doAction(action){
     if(lobby?.id===target){renderLobby();checkProcess();}
    }
  }
- else if(type==='launch'){if(api){await api.launch(lobby.game);showNotice('Game launch requested.',true);}else{running=true;renderLobby();}}
+ else if(type==='launch'){if(community(lobby))return;if(api){await api.launch(lobby.game);showNotice('Game launch requested.',true);}else{running=true;renderLobby();}}
  else if(type==='loaded'){
    if(!lobby?.connection||!running)return;
    const target=lobby.id;
-   if(api&&!(lobby.test&&simulatedSoloId===target)&&!await api.running(lobby.game))throw Error('The game process is no longer running.');
+   if(api&&!community(lobby)&&!(lobby.test&&simulatedSoloId===target)&&!await api.running(lobby.game))throw Error('The game process is no longer running.');
    if(lobby?.id!==target||lobby.phase!=='handshake')return;
    const c=lobby.connection;
    if(c.strategy==='clipboard'&&lobby.hostId!==profile.id){
@@ -327,6 +361,12 @@ async function doAction(action){
  }catch(error){showNotice(error.message||String(error));}
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b&&!b.disabled){e.preventDefault();doAction(b.dataset.action);}});
+document.addEventListener('change',e=>{
+ const id=e.target.dataset.provider;
+ if(!id||lobby&&lobby.phase!=='queue')return;
+ localStorage.setItem('provider:'+id,e.target.value);
+ if(lobby)send('manifest',{installed:installed()});render();
+});
 document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{view=b.dataset.view;render();});
 $('signForm').onsubmit=e=>{e.preventDefault();connect($('name').value.trim());};
 $('settingsButton').onclick=()=>{$('settings').hidden=!$('settings').hidden;if(!$('settings').hidden)$('updatesPanel').hidden=true;};
@@ -384,7 +424,7 @@ async function init(){
   $('cancelUpdate').onclick=()=>updateAction('updateUnschedule');
   $('autoUpdates').onchange=e=>updateAction('updateAuto',e.target.checked);
   updateAction('updateStatus');
-  $('environment').textContent='Desktop · local manifest';installations=await api.installations();$('desktopSettings').hidden=false;
+  $('environment').textContent='Desktop · local manifest';installations=await api.installations();clientFiles=await api.clients();$('desktopSettings').hidden=false;
   const monitors=await api.monitors();$('monitor').innerHTML=monitors.map(m=>'<option value="'+m.id+'" '+(m.selected?'selected':'')+'>'+escapeHtml(m.label)+'</option>').join('');
   $('monitor').onchange=()=>api.setMonitor($('monitor').value);
   api.onPrepare(index=>{if([0,1].includes(index))doAction('copy-setup:'+index);});api.onJoin(()=>doAction('loaded'));processTimer=setInterval(checkProcess,1500);

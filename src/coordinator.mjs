@@ -1,5 +1,5 @@
 import {randomBytes,randomUUID} from 'node:crypto';
-import {games,gameById,optionsFor,endpoint,invitation} from './registry.mjs';
+import {games,gameById,sharedClients,optionsFor,endpoint,invitation} from './registry.mjs';
 const required=(condition,msg)=>{if(!condition)throw Error(msg);};
 const votesComplete=l=>l.players.every(p=>Object.hasOwn(l.votes,p.id));
 export class Coordinator {
@@ -7,7 +7,7 @@ export class Coordinator {
   find(id){return this.lobbies.get(this.memberships.get(id));}
   snapshot(id){
     const l=this.find(id); if(!l)return null;
-    return {...l,options:optionsFor(l),votes:{...l.votes},requiredConfirmations:Math.floor(l.players.length/2)+1};
+    return {...l,shared:sharedClients(l),options:optionsFor(l),votes:{...l.votes},requiredConfirmations:Math.floor(l.players.length/2)+1};
   }
   action(id,msg) {
     required(msg&&typeof msg==='object'&&!Array.isArray(msg),'Invalid request.');
@@ -20,7 +20,13 @@ export class Coordinator {
       required(Array.isArray(msg.installed)&&msg.installed.length<=games.length&&msg.installed.every(x=>gameById(x)),'Invalid game manifest.');
       return [...new Set(msg.installed)];
     };
-    const member=installed=>({id,name:this.store.profile(id).name,installed,offer:null,loaded:false});
+    const clients=installed=>Object.fromEntries(installed.map(key=>{
+      const choices=msg.clients===undefined?['original']:msg.clients?.[key];
+      const allowed=['original',gameById(key).community].filter(Boolean);
+      required(Array.isArray(choices)&&choices.length>0&&choices.length<=2&&choices.every(c=>allowed.includes(c))&&new Set(choices).size===choices.length,'Invalid launch provider.');
+      return [key,[...choices]];
+    }));
+    const member=installed=>({clients:clients(installed),id,name:this.store.profile(id).name,installed,offer:null,loaded:false});
     switch(msg.type){
       case 'create':
       case 'create_test': {
@@ -40,7 +46,7 @@ export class Coordinator {
       default: required(l,'Join or create a lobby first.');
     }
     switch(msg.type){
-      case 'manifest': phase('queue');player().installed=manifest();return;
+      case 'manifest': {phase('queue');const installed=manifest();Object.assign(player(),{installed,clients:clients(installed)});return;}
       case 'leave': {
         phase('queue','complete','cancelled');
         l.players=l.players.filter(p=>p.id!==id);this.memberships.delete(id);
@@ -63,7 +69,7 @@ export class Coordinator {
         if(votesComplete(l)){
           const tally=choice=>Object.values(l.votes).filter(v=>v===choice).length;
           const winner=opts.reduce((a,b)=>tally(b)>tally(a)?b:a);
-          if(l.phase==='vote_game'){l.game=winner;l.phase='vote_mode';}
+          if(l.phase==='vote_game'){l.game=winner;l.provider=sharedClients(l)[winner];l.phase='vote_mode';}
           else if(l.phase==='vote_mode'){l.mode=winner;l.phase='vote_map';}
           else{l.map=winner;l.phase='host_election';}
           l.votes={};

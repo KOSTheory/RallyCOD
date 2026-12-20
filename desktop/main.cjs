@@ -7,6 +7,7 @@ const {spawn,execFile}=require('node:child_process');
 const {isIP}=require('node:net');
 const {promisify}=require('node:util');
 const exec=promisify(execFile);
+const {providerPlan}=require('./providers.cjs');
 const games=require('../public/games.json');
 const {matchPlan,launchPlannedMatch,singleMatchCommand}=require('./match-launch.cjs');
 const {gameProcessState}=require('./game-process.cjs');
@@ -15,7 +16,7 @@ const localCoordinator=new LocalCoordinator();
 const {UpdateManager}=require('../scripts/git-updater.cjs');
 const updater=new UpdateManager();
 const root=path.join(__dirname,'..','public');
-let main,overlay,monitorId,settingsPath,settings={paths:{}},overlayState={};
+let main,overlay,monitorId,settingsPath,settings={paths:{},clients:{}},overlayState={};
 function save(){
  fs.mkdirSync(path.dirname(settingsPath),{recursive:true});
  const tmp=settingsPath+'.tmp';fs.writeFileSync(tmp,JSON.stringify(settings,null,2));fs.renameSync(tmp,settingsPath);
@@ -59,7 +60,7 @@ function setOverlay(state){
  const g=games.find(g=>g.short===state?.game);
  const mode=g?.modes.find(m=>m.id===state?.mode);
  const selection=mode?.maps.includes(state?.map)?mode.name+' · '+state.map:'';
- const prepare=!!(g?.setup.strategy==='console-after-menu'&&selection&&state?.visible===true&&state?.host===true&&state?.sessionUp!==true&&state?.simulated!==true);
+ const prepare=!!(state?.community!==true&&g?.setup.strategy==='console-after-menu'&&selection&&state?.visible===true&&state?.host===true&&state?.sessionUp!==true&&state?.simulated!==true);
  overlayState={prepare,setupStep:prepare&&[1,2].includes(state?.setupStep)?state.setupStep:0,visible:state?.visible===true,ready:state?.ready===true,game:g?.short||'',selection,host:state?.host===true,sessionUp:state?.sessionUp===true,test:state?.test===true,simulated:state?.test===true&&state?.simulated===true};
  if(!overlay)return;
  if(overlayState.visible){
@@ -80,7 +81,7 @@ async function createWindows(){
 }
 app.whenReady().then(async()=>{
  settingsPath=path.join(app.getPath('userData'),'installations.json');
- try{const parsed=JSON.parse(fs.readFileSync(settingsPath,'utf8'));settings={paths:parsed.paths||{},monitor:parsed.monitor};}catch{}
+ try{const parsed=JSON.parse(fs.readFileSync(settingsPath,'utf8'));settings={clients:parsed.clients||{},paths:parsed.paths||{},monitor:parsed.monitor};}catch{}
  monitorId=settings.monitor||String(screen.getPrimaryDisplay().id);
  // The bundled renderer may request startup of the fixed local coordinator.
  // Other URLs remain manually configured shared coordinators.
@@ -106,7 +107,32 @@ app.whenReady().then(async()=>{
   if(!chosen.canceled){settings.paths[id]=verify(id,chosen.filePaths[0]);save();}
   return installations();
  });
- handle('remove',id=>{adapter(id);delete settings.paths[id];save();return installations();});
+ handle('remove',id=>{adapter(id);delete settings.paths[id];delete settings.clients[id];save();return installations();});
+ function configuredClients(){
+  const out={},bases=installations();
+  for(const g of games){
+   try{out[g.id]=providerPlan(g.id,bases[g.id],settings.clients[g.id]).file;}catch{}
+  }
+  return out;
+ }
+ handle('clients',configuredClients);
+ handle('choose-client',async id=>{
+  const g=adapter(id);
+  if(!g.community)throw Error('Unsupported launcher.');
+  const chosen=await dialog.showOpenDialog(main,{title:'Choose trusted '+g.community+' launcher',properties:['openFile'],filters:[{name:'Launcher',extensions:['exe']}]});
+  if(!chosen.canceled){settings.clients[id]=providerPlan(id,installations()[id],chosen.filePaths[0]).file;save();}
+  return configuredClients();
+ });
+ handle('remove-client',id=>{adapter(id);delete settings.clients[id];save();return configuredClients();});
+ handle('open-client',async id=>{
+  const {file,args}=providerPlan(id,installations()[id],settings.clients[id]);
+  if(await gameStatus(id)!=='not-running')throw Error('Close the original game before switching clients.');
+  await new Promise((resolve,reject)=>{
+   const child=spawn(file,args,{cwd:path.dirname(file),detached:true,stdio:'ignore',shell:false});
+   child.once('error',reject);child.once('spawn',()=>{child.unref();resolve();});
+  });
+  return true;
+ });
  handle('running',id=>running(id));
  handle('game-status',id=>gameStatus(id));
  async function spawnGame(id,args=[]){
