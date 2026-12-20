@@ -13,7 +13,7 @@ function renderer(){
  const api={launchMatch:async(...args)=>{calls.push(args);return{status:'menu-first',setupStep:1};},copyMatchCommand:async(...args)=>calls.push(args)};
  const ctx=vm.createContext({window:{rallyDesktop:api},location:{protocol:'file:'},localStorage:{getItem:()=>null},document:{getElementById:node},WebSocket:{OPEN:1},registry:games,messages});
  vm.runInContext(source,ctx);
- vm.runInContext(`games=registry;profile={id:'me'};lobby={id:'l',game:'waw',mode:'tdm',map:'Castle',test:true,phase:'handshake',hostId:'me'};socket={readyState:1,send:s=>messages.push(JSON.parse(s))};checkProcess=async()=>{};renderLobby=()=>{};running=true;`,ctx);
+ vm.runInContext(`games=registry;profile={id:'me'};lobby={id:'l',game:'waw',mode:'tdm',map:'Castle',test:true,phase:'handshake',hostId:'me'};socket={readyState:1,send:s=>messages.push(JSON.parse(s))};const poll=checkProcess;checkProcess=async()=>{};renderLobby=()=>{};running=true;`,ctx);
  return {calls,messages,node,run:s=>vm.runInContext(s,ctx)};
 }
 test('renderer dispatches the voted match only from the host',async()=>{
@@ -68,4 +68,22 @@ test('WaW campaign status tells the user to enter multiplayer; process alone is 
  assert.match(r.run("processLabel(lobby)"),/select Multiplayer/);
  r.run("processState='multiplayer-process';running=true");
  assert.match(r.run("processLabel(lobby)"),/wait for its menu/);
+});
+test('T4 setup stages Castle without console actions, detects exit and requires menu confirmation',async()=>{
+ const r=renderer();
+ r.run(`lobby.provider='Plutonium';lobby.players=[{id:'me'}];running=false;
+ clientFiles.waw='plutonium.exe';api.clientStatus=async()=>'client-process';api.overlay=async()=>{};`);
+ await r.run('poll()');
+ assert.equal(r.run('running'),false);
+ const panel=r.run('hostSetup(lobby,game("waw"))');
+ assert.match(panel,/T4 Multiplayer/);
+ assert.match(panel,/Castle/);
+ assert.doesNotMatch(panel,/copy-setup|g_gametype|mp_castle/);
+ await r.run("doAction('launch-match')");
+ await r.run("doAction('copy-setup:1')");
+ assert.deepEqual(r.calls,[]);
+ await r.run("doAction('client-ready')");
+ assert.equal(r.run('running'),true);
+ await r.run("api.clientStatus=async()=>'launcher';poll()");
+ assert.equal(r.run('running'),false);
 });

@@ -61,7 +61,7 @@ function setOverlay(state){
  const mode=g?.modes.find(m=>m.id===state?.mode);
  const selection=mode?.maps.includes(state?.map)?mode.name+' · '+state.map:'';
  const prepare=!!(state?.community!==true&&g?.setup.strategy==='console-after-menu'&&selection&&state?.visible===true&&state?.host===true&&state?.sessionUp!==true&&state?.simulated!==true);
- overlayState={prepare,setupStep:prepare&&[1,2].includes(state?.setupStep)?state.setupStep:0,visible:state?.visible===true,ready:state?.ready===true,game:g?.short||'',selection,host:state?.host===true,sessionUp:state?.sessionUp===true,test:state?.test===true,simulated:state?.test===true&&state?.simulated===true};
+ overlayState={menuConfirmed:state?.menuConfirmed===true,community:state?.community===true?g?.community:null,prepare,setupStep:prepare&&[1,2].includes(state?.setupStep)?state.setupStep:0,visible:state?.visible===true,ready:state?.ready===true,game:g?.short||'',selection,host:state?.host===true,sessionUp:state?.sessionUp===true,test:state?.test===true,simulated:state?.test===true&&state?.simulated===true};
  if(!overlay)return;
  if(overlayState.visible){
    placeOverlay();overlay.webContents.send('overlay-state',overlayState);
@@ -158,14 +158,28 @@ app.whenReady().then(async()=>{
   return configuredClients();
  });
  handle('remove-client',id=>{adapter(id);delete settings.clients[id];save();return configuredClients();});
+ async function clientStatus(id){
+  if(adapter(id).community!=='Plutonium'||process.platform!=='win32')return 'unavailable';
+  const tasklist=path.join(process.env.SystemRoot,'System32','tasklist.exe');
+  const {stdout}=await exec(tasklist,['/FI','IMAGENAME eq plutonium*','/FO','CSV','/NH'],{windowsHide:true,timeout:3000,maxBuffer:262144});
+  return require('./game-process.cjs').plutoniumState(stdout);
+ }
+ handle('client-status',clientStatus);
+ let opening=false;
  handle('open-client',async id=>{
+  if(opening)throw Error('A launcher is already opening.');
+  opening=true;
+  try{
   const {file,args}=providerPlan(id,installations()[id],settings.clients[id]);
   if(await gameStatus(id)!=='not-running')throw Error('Close the original game before switching clients.');
+  const status=await clientStatus(id).catch(()=>'unavailable');
+  if(status==='launcher'||status==='client-process')return status;
   await new Promise((resolve,reject)=>{
    const child=spawn(file,args,{cwd:path.dirname(file),detached:true,stdio:'ignore',shell:false});
    child.once('error',reject);child.once('spawn',()=>{child.unref();resolve();});
   });
   return true;
+  }finally{opening=false;}
  });
  handle('running',id=>running(id));
  handle('game-status',id=>gameStatus(id));

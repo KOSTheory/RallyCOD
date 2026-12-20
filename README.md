@@ -1,4 +1,4 @@
-# RallyCOD — Private Multiplayer Coordinator (0.2.1)
+# RallyCOD — Private Multiplayer Coordinator (0.2.2)
 
 **Rally** is a provisional interface name for the project. This is an original launcher and private session coordinator, not a game or an engine merger. This public repository contains only the application source, general setup instructions, and automated tests.
 
@@ -236,7 +236,7 @@ The script covers both the two-player and simulated solo workflows, but was not 
 
 Update the coordinator and all party members together. Under Game installations choose the original multiplayer executable, then link your own trusted launcher for each game. Plutonium (plutonium.exe) opens its normal launcher for WaW and BO2. Select T4 or T6 multiplayer there. For Advanced Warfare choose alterware-launcher.exe in the game's directory. Rally requests s1-mod. These experimental integrations require existing legitimate installations and any authentication the client requires. Rally checks filenames and locations only. It does not install clients or verify ownership, version or server compatibility.
 
-Community preferred offers the community client first, then Original / Steam. Community only excludes the original executable from voting. Original only excludes community clients. Only the common provider names are used in matchmaking. Local paths stay on the desktop. Voting locks the shared provider. If launch fails, cancel and revise the party settings before voting again. The original route launches the configured executable, which may invoke Steam.
+Community preferred offers the community client first, then Original / Steam. Community only excludes the original executable from voting. Original only excludes community clients. Only the common provider names are used in matchmaking. Local paths stay on the desktop. Voting selects a shared provider. See the host fallback below. The original route launches the configured executable, which may invoke Steam.
 
 Community readiness is manual. Confirm the multiplayer menu in Rally and set up the agreed private match yourself. The overlay relies on that confirmation. No server provisioning or automatic community joining is included. Browser simulations and older participants advertise original only. WaW's separate console steps apply to the original client.
 
@@ -247,3 +247,18 @@ Open **Game installations** in the desktop app. Rally checks Steam's Windows use
 **Rescan** repeats the default search. **Scan folder** adds a folder, its immediate subfolders and its Steam common directory for that scan only. For a portable launcher, select its containing folder. The browser preview has no scanner.
 
 Check the full path, choose **Use** or **Replace** and confirm the file. Link the base game before its launcher. Scanning never starts programs or changes saved paths. Matching filenames do not establish authenticity. Only link executables you trust. Missing or inaccessible folders are skipped. Manual selection remains available.
+
+## Community session preparation in 0.2.2
+
+Update the coordinator and every desktop before playing. In **Game installations**, link Plutonium for each installed title and select **Community preferred**. Try **Start solo test** or host a party. After the vote, **Open Plutonium** checks for an existing launcher or bootstrapper before opening your linked file. Choose T4 Multiplayer for WaW or T6 Multiplayer for BO2.
+
+Windows process detection is best effort. Both games can share the same image name. Rally displays the voted match in its overlay and clears readiness when the observed client exits. Confirm the correct multiplayer menu yourself. AlterWare uses manual readiness. Rally never submits console commands to community clients or edits their files.
+
+Rally selects the joining method automatically. The host checks mode and map in the game and shares their Plutonium name, which Rally remembers locally for future sessions. Follow each other on Plutonium first.
+
+- **WaW** — Start a Private Match. Once the host loads in, guests use F10 or Home and double-click the host in Friends List.
+- **BO2** — Use Custom Games and Setup Game. Invite guests through Friends (F).
+
+See [Plutonium's custom games guide](https://plutonium.pw/docs/custom-games/) for networking requirements.
+
+Before confirming the session, the elected host can switch everyone to **Original / Steam** if all players allow it. Close the community game first. Votes stay intact and everyone launches their configured original executable manually. A community-only preference prevents this switch.

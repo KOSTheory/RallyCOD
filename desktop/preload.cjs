@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('rallyDesktop',{
  clients:()=>ipcRenderer.invoke('clients'),
  chooseClient:id=>ipcRenderer.invoke('choose-client',id),
  removeClient:id=>ipcRenderer.invoke('remove-client',id),
+ clientStatus:id=>ipcRenderer.invoke("client-status",id),
  openClient:id=>ipcRenderer.invoke('open-client',id),
  games:()=>ipcRenderer.invoke('games'),
  installations:()=>ipcRenderer.invoke('installations'),

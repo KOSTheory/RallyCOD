@@ -35,3 +35,45 @@ test('launch plans restrict launcher names, location and arguments',t=>{
  assert.throws(()=>providerPlan('aw',join(dir,'other','base.exe'),a));
  assert.throws(()=>providerPlan('bo3',base,p));
 });
+
+import {plutoniumState} from '../desktop/game-process.cjs';
+test('Plutonium image matching distinguishes launcher, game process and lookalikes',()=>{
+ const launcher='"Plutonium-Launcher-Win32.exe","543"';
+ assert.equal(plutoniumState(launcher),'launcher');
+ assert.equal(plutoniumState(launcher+'\r\n"plutonium-bootstrapper-win32.exe","1"'),'client-process');
+ assert.equal(plutoniumState('"plutonium.exe.bak","1"'),'not-running');
+});
+function party(game='waw',only=false){
+ const c=new Coordinator({profile:id=>({name:id})});
+ const manifest={installed:[game],clients:{[game]:['Plutonium','original']}};
+ c.action('a',{type:'create',...manifest});
+ c.action('b',{type:'join',code:c.find('a').code,...manifest,...(only?{clients:{[game]:['Plutonium']}}:{})});
+ c.action('a',{type:'start'});
+ for(let i=0;i<3;i++){
+  const choice=c.snapshot('a').options[0];
+  for(const id of ['a','b'])c.action(id,{type:'vote',choice});
+ }
+ c.action('a',{type:'offer',volunteer:true,ping:1,upload:20});
+ c.action('b',{type:'offer',volunteer:false});
+ return c;
+}
+test('host fallback keeps votes and restores WaW endpoint validation',()=>{
+ const c=party(),before=c.snapshot('a');
+ assert.throws(()=>c.action('b',{type:'fallback'}));
+ c.action('a',{type:'fallback'});
+ const after=c.snapshot('b');
+ assert.equal(after.provider,'original');
+ for(const k of ['game','map','mode','hostId'])assert.equal(after[k],before[k]);
+ assert.throws(()=>c.action('a',{type:'session_up',value:'Host'}));
+ c.action('a',{type:'session_up',value:'192.168.1.10:28960'});
+ assert.equal(c.snapshot('b').connection.strategy,'clipboard');
+});
+test('community-only veto and locked session prevent fallback',()=>{
+ assert.throws(()=>party('waw',true).action('a',{type:'fallback'}),/Every player/);
+ for(const [id,strategy] of [['waw','friends'],['bo2','invite']]){
+  const c=party(id);
+  c.action('a',{type:'session_up',value:'Host'});
+  assert.deepEqual(c.snapshot('b').connection,{strategy,value:'Host'});
+  assert.throws(()=>c.action('a',{type:'fallback'}),/Cannot switch/);
+ }
+});

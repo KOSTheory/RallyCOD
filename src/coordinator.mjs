@@ -84,10 +84,17 @@ export class Coordinator {
           if(candidates.length){l.hostId=candidates[0].id;l.phase='handshake';}
         }return;
       }
+      case 'fallback': {
+        phase('handshake');host();
+        required(!l.connection&&l.provider&&l.provider!=='original','Cannot switch this session.');
+        required(l.players.every(p=>p.clients?.[l.game]?.includes('original')),'Every player must allow Original / Steam.');
+        l.provider='original';
+        return;
+      }
       case 'session_up': {
         phase('handshake');host();required(!l.connection,'Session details are already locked.');
         if(l.test){l.connection={strategy:'test',value:'Solo practice'};return;}
-        const strategy=gameById(l.game).connection;
+        const strategy=l.provider==='Plutonium'?(l.game==='waw'?'friends':'invite'):gameById(l.game).connection;
         l.connection={strategy,value:strategy==='clipboard'?endpoint(msg.value):invitation(msg.value)};return;
       }
       case 'loaded': phase('handshake');required(l.connection,'Wait until the host confirms the session is up.');

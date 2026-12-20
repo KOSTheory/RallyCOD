@@ -13,3 +13,11 @@ async function gameProcessState(game,query){
  return 'not-running';
 }
 module.exports={gameProcessState,hasExecutable};
+
+// Shared by T4 and T6. Neither image identifies a title or menu.
+function plutoniumState(csv){
+ if(hasExecutable(csv,'plutonium-bootstrapper-win32.exe'))return 'client-process';
+ if(['plutonium.exe','plutonium-launcher-win32.exe'].some(name=>hasExecutable(csv,name)))return 'launcher';
+ return 'not-running';
+}
+module.exports.plutoniumState=plutoniumState;

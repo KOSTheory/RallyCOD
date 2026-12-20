@@ -8,9 +8,9 @@ const savedUrl=localStorage.getItem('rally-server')||defaultUrl;
 let url=canonicalUrl(savedUrl),tokenKey=()=> 'rally-token:'+url;
 if(savedUrl!==url&&!localStorage.getItem(tokenKey())&&localStorage.getItem('rally-token:'+savedUrl))localStorage.setItem(tokenKey(),localStorage.getItem('rally-token:'+savedUrl));
 let token=localStorage.getItem(tokenKey()),socket,profile=null,lobby=null,games=[],installations={},demoInstalled=[],running=false,view='lobby',processTimer,overlaySignature='',connectionEpoch=0,simulatedSoloId=null,setupStep=0,setupCopyPendingId=null,launchRequestedId=null,launchPendingId=null,processState='not-running';
-function resetMatchLaunch(){confirmedClient=null;setupStep=0;setupCopyPendingId=launchRequestedId=launchPendingId=null;processState='not-running';}
+function resetMatchLaunch(){confirmedClient=null;clientObserved=false;setupStep=0;setupCopyPendingId=launchRequestedId=launchPendingId=null;processState='not-running';}
 const game=id=>games.find(g=>g.id===id);
-let clientFiles={},confirmedClient=null;
+let clientFiles={},confirmedClient=null,clientObserved=false;
 const policy=id=>localStorage.getItem('provider:'+id)||'prefer';
 function providers(id){
  const c=game(id)?.community;
@@ -28,8 +28,29 @@ function providerControls(g){
  const id=g.id,locked=!!lobby&&lobby.phase!=='queue';
  return '<hr><strong>'+g.community+'</strong><p class="filename">'+escapeHtml(clientFiles[id]||'No launcher configured')+'</p><div class="game-actions">'+formButton('Choose launcher','client:'+id,locked,'subtle')+(clientFiles[id]?formButton('Unlink','unlink:'+id,locked,'subtle'):'')+'</div><label>Lobby client<select data-provider="'+id+'" '+(locked?'disabled':'')+'>'+[['prefer','Community preferred'],['only','Community only'],['original','Original only']].map(([v,t])=>'<option value="'+v+'" '+(policy(id)===v?'selected':'')+'>'+t+'</option>').join('')+'</select></label><small>'+escapeHtml(providers(id).map(clientName).join(' → ')||'Excluded until configured')+'</small>';
 }
+const clientLabel=g=>({bo2:'T6 Multiplayer',waw:'T4 Multiplayer',aw:'S1 Multiplayer'})[g.id]||g.short;
 function communityControls(l,g){
- return '<p>Open '+escapeHtml(l.provider)+' and select '+escapeHtml(g.short)+' multiplayer. Confirm once the menu loads. Use a private match or server with the selected settings.</p>'+formButton('Open '+l.provider,'open-client',running||!clientFiles[g.id])+formButton(running?'Menu confirmed':'Multiplayer menu ready','client-ready',running||!clientFiles[g.id],'subtle');
+ const busy=launchPendingId===l.id;
+ const fallback=l.hostId===profile.id&&!l.connection&&l.players.every(p=>p.clients?.[g.id]?.includes('original'));
+ return '<p>Select '+escapeHtml(clientLabel(g))+' in '+escapeHtml(l.provider)+'. Confirm only when that multiplayer menu is visible.</p>'+
+  formButton(busy?'Opening…':'Open '+l.provider,'open-client',busy||running||!clientFiles[g.id])+
+  formButton(running?'Menu confirmed':'Multiplayer menu ready','client-ready',busy||running||!clientFiles[g.id],'subtle')+
+  (fallback?formButton('Switch party to Original / Steam','fallback',busy,'subtle'):'');
+}
+function privateSetup(l,g){
+ const steps={
+  waw:'T4 Multiplayer → Private Match. Choose the settings above and start the match. Friends can join after the map loads through F10 or Home → Friends List.',
+  bo2:'T6 Multiplayer → Custom Games → Setup Game. Apply the settings above. Open Friends with F to invite your party.',
+  aw:'S1 Multiplayer → Private Match → Game Setup. Apply the settings above and invite your party.'
+ };
+ return '<p>'+escapeHtml(steps[g.id])+'</p>'+(l.provider==='Plutonium'&&!l.test?'<p>Follow each other on Plutonium first. Share your Plutonium display name below.</p>':'');
+}
+function connectionHelp(l,isHost){
+ const c=l.connection;
+ if(isHost)return 'Keep the host session open.';
+ if(c.strategy==='friends')return 'After the host loads in, press F10 or Home, open Friends List and double-click '+c.value+'.';
+ if(c.strategy==='clipboard')return 'Rally will copy the connection command for you to paste into the console.';
+ return 'Accept the in-game invite from '+c.value+'.';
 }
 const showNotice=(text,success=false)=>{$('notice').hidden=false;$('notice').classList.toggle('success',success);$('notice').textContent=text};
 const hideNotice=()=>{$('notice').hidden=true;};
@@ -69,7 +90,7 @@ async function connect(name){
      if(m.type==='error'){failed=true;showNotice(m.message);if(!authenticated){clearTimeout(timeout);connectButton(false);}}
      if(m.type==='state'){
        authenticated=true;clearTimeout(timeout);connectButton(false);
-       if(lobby?.id!==m.lobby?.id){running=false;simulatedSoloId=null;resetMatchLaunch();}
+       if(lobby?.id!==m.lobby?.id||lobby?.provider!==m.lobby?.provider){running=false;simulatedSoloId=null;resetMatchLaunch();}
        profile=m.profile;lobby=m.lobby;connectionStatus('Connected · '+profile.name,true);
        $('signin').hidden=true;$('workspace').hidden=false;render();checkProcess();
      }
@@ -175,7 +196,7 @@ function hostSetup(l,g){
  const simulated=!api||(l.test&&simulatedSoloId===l.id);
  if(simulated)return '';
  let html='<div class="match-setup"><h3>Selected match</h3><div class="match-values"><div><span>Mode</span><strong>'+escapeHtml(mode)+'</strong></div><div><span>Map</span><strong>'+escapeHtml(l.map)+'</strong></div></div>';
- if(community(l)){html+='<p>Configure the voted mode and map in your community client or server. Rally cannot verify these settings automatically.</p>';}else if(classic||menuFirst){
+ if(community(l)){html+=privateSetup(l,g);}else if(classic||menuFirst){
   const blocked=!running||!!l.connection||setupCopyPendingId===l.id||launchPendingId===l.id;
   if(menuFirst){
    const next=setupStep===2?'Paste the map command and press Enter. Confirm the selected match loaded.':setupStep===1?'Paste the mode command and press Enter. Wait for it to finish before copying the map.':'Wait until the multiplayer menu is fully loaded, then copy and enter the mode.';
@@ -192,6 +213,7 @@ function hostSetup(l,g){
  return html+'</div>';
 }
 function verifyHostSetup(){
+ if(api&&!running)throw Error('Confirm the multiplayer menu first.');
  if(api&&!(lobby?.test&&simulatedSoloId===lobby.id)&&!$('matchVerified')?.checked)throw Error('Check the selected map and mode in-game, then tick the confirmation first.');
 }
 function hostLaunchButtons(l,g){
@@ -202,7 +224,10 @@ function hostLaunchButtons(l,g){
 }
 function processLabel(l,simulated=false){
  if(simulated)return 'Simulated readiness';
- if(community(l))return running?'Manually confirmed':'Waiting for menu confirmation';
+ if(community(l)){
+  if(running)return 'Menu confirmed';
+  return ({launcher:'Launcher detected · select multiplayer','client-process':'Plutonium process detected · check the title',unavailable:'Manual menu confirmation'})[processState]||'Waiting for multiplayer';
+ }
  if(!api)return running?'Game detected':'Waiting for simulation';
  if(processState==='campaign-process')return 'Campaign detected · select Multiplayer in WaW';
  if(running)return l.game==='waw'?'Multiplayer process detected · wait for its menu':'Game detected';
@@ -251,10 +276,10 @@ function renderLobby(){
   html+='</div>';
  }else if(l.phase==='handshake'){
   html+='<div class="panel"><h2>'+ (isHost?'Prepare the session':'Launch your game')+'</h2><p>'+ (isHost?'Launch the game and verify the selected private match is ready.':'Host: '+escapeHtml(l.players.find(p=>p.id===l.hostId)?.name))+'</p><div class="actions">'+((isHost||community(l))&&api?hostLaunchButtons(l,g):formButton(api?'Launch '+g.short:'Simulate running game','launch',running||!installed().includes(g.id)))+'<span class="muted">'+processLabel(l)+'</span></div>';
-  if(isHost&&!l.connection)html+=hostSetup(l,g)+'<form id="upForm"><label for="hostValue">'+(g.connection==='clipboard'?'Private server IPv4:port':'Your invite display name')+'</label><input id="hostValue" required placeholder="'+(g.connection==='clipboard'?'192.168.1.10:28960':'Host display name')+'"><div class="actions"><button '+(!running?'disabled':'')+'>Session is up</button></div></form>';
+  if(isHost&&!l.connection)html+=hostSetup(l,g)+'<form id="upForm"><label for="hostValue">'+(!community(l)&&g.connection==='clipboard'?'Private server IPv4:port':'Your invite display name')+'</label><input id="hostValue" required placeholder="'+(!community(l)&&g.connection==='clipboard'?'192.168.1.10:28960':'Host display name')+'"><div class="actions"><button '+(!running?'disabled':'')+'>Session is up</button></div></form>';
   if(!l.connection&&!isHost)html+='<p>Waiting for host to confirm that the session is up.</p>';
   if(l.connection){
-   html+='<div class="callout">'+(l.connection.strategy==='clipboard'?'Private host endpoint: ':'Request an in-game invite from ')+escapeHtml(l.connection.value)+'</div><p>Confirm when your game has loaded to its menu. '+(isHost?'Keep the host lobby open.':l.connection.strategy==='clipboard'?'The connection command will be copied for you to paste into the game console.':'Accept the host’s invite using the game’s normal interface.')+'</p>'+formButton(self.loaded?'Ready ✓':"I’m Loaded / Join Session",'loaded',!running||self.loaded);
+   html+='<div class="callout">'+(l.connection.strategy==='clipboard'?'Private host endpoint: ':'Host: ')+escapeHtml(l.connection.value)+'</div><p>'+escapeHtml(connectionHelp(l,isHost))+'</p>'+formButton(self.loaded?'Ready ✓':"I’m Loaded / Join Session",'loaded',!running||self.loaded);
   }
   html+='<p class="muted">'+l.players.filter(p=>p.loaded).length+' of '+l.players.length+' confirmed loaded.</p></div>';
  } else if(l.phase==='playing'||l.phase==='pending_results'){
@@ -271,12 +296,13 @@ function renderLobby(){
  if(isOwner&&!['queue','complete','cancelled'].includes(l.phase))html+='<div class="actions">'+formButton(solo?'Cancel test':'Cancel session','cancel',false,'subtle danger')+'</div>';
  // Preserve locally edited form inputs when a teammate's state change arrives.
  const values=[...root.querySelectorAll('input')].map(el=>({id:el.id,name:el.name,value:el.value,checked:el.checked,type:el.type}));
- const previousPhase=root.dataset.phase;root.innerHTML=html;root.dataset.phase=l.phase;
- if(previousPhase===l.phase){
+ const previousPhase=root.dataset.phase,formKey=[l.id,l.phase,l.provider].join('|');root.innerHTML=html;root.dataset.phase=formKey;
+ if($('hostValue')&&l.provider==='Plutonium')$('hostValue').value=localStorage.getItem('plutonium-name')||'';
+ if(previousPhase===formKey){
    for(const v of values){const el=v.id?$(v.id):[...root.querySelectorAll('input')].find(i=>i.name===v.name&&i.value===v.value);if(el){if(v.type==='checkbox')el.checked=!el.disabled&&v.checked;else el.value=v.value;}}
  }
  if($('offerForm'))$('offerForm').onsubmit=e=>{e.preventDefault();send('offer',{volunteer:true,ping:Number($('ping').value),upload:Number($('upload').value)});};
- if($('upForm'))$('upForm').onsubmit=e=>{e.preventDefault();try{verifyHostSetup();send('session_up',{value:$('hostValue').value});}catch(error){showNotice(error.message);}};
+ if($('upForm'))$('upForm').onsubmit=e=>{e.preventDefault();try{verifyHostSetup();if(l.provider==='Plutonium')localStorage.setItem('plutonium-name',$('hostValue').value.trim());send('session_up',{value:$('hostValue').value});}catch(error){showNotice(error.message);}};
  if($('resultsForm'))$('resultsForm').onsubmit=e=>{e.preventDefault();send('submit',{score:$('score').value,winnerIds:[...document.querySelectorAll('[name=winner]:checked')].map(x=>x.value)});};
 }
 let processPollBusy=false;
@@ -284,24 +310,31 @@ async function checkProcess(){
  if(!api||processPollBusy)return;
  processPollBusy=true;
  try{
- const active=socket?.readyState===WebSocket.OPEN&&lobby?.phase==='handshake', selected=lobby?.game,lobbyId=lobby?.id;
+ const active=socket?.readyState===WebSocket.OPEN&&lobby?.phase==='handshake', selected=lobby?.game,lobbyId=lobby?.id,provider=lobby?.provider;
  const simulationAtStart=!!(lobby?.test&&simulatedSoloId===lobbyId);
  let detected=false,nextState='not-running';
  if(active&&selected&&!simulationAtStart){
   try{
-   nextState=community(lobby)?(confirmedClient===lobbyId?'multiplayer-process':'not-running'):selected==='waw'?await api.gameStatus(selected):await api.running(selected)?'multiplayer-process':'not-running';
+   nextState=community(lobby)?await api.clientStatus(selected):selected==='waw'?await api.gameStatus(selected):await api.running(selected)?'multiplayer-process':'not-running';
    detected=nextState==='multiplayer-process';
   }catch{nextState='unavailable';}
  }
  // A process lookup can finish after a session changes. Ignore stale results.
- if(lobby?.id!==lobbyId||active!==(socket?.readyState===WebSocket.OPEN&&lobby?.phase==='handshake'))return;
+ if(lobby?.provider!==provider||lobby?.id!==lobbyId||active!==(socket?.readyState===WebSocket.OPEN&&lobby?.phase==='handshake'))return;
  if(simulationAtStart!==!!(lobby?.test&&simulatedSoloId===lobbyId))return;
  const simulated=!!(active&&simulationAtStart);
+ if(active&&community(lobby)&&!simulated){
+  if(nextState==='client-process')clientObserved=true;
+  if(clientObserved&&['launcher','not-running'].includes(nextState)){
+   clientObserved=false;confirmedClient=null;
+  }
+  detected=confirmedClient===lobbyId;
+ }
  detected=!!(detected||simulated);
  if(running&&!detected&&!simulated&&['not-running','campaign-process'].includes(nextState))setupStep=0;
  if(detected!==running||nextState!==processState){running=detected;processState=nextState;if(profile)renderLobby();}
  const ready=!!(active&&running&&lobby?.connection&&!lobby.players.find(p=>p.id===profile.id)?.loaded);
- const state={community:community(lobby),visible:active&&running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated,mode:lobby?.mode,map:lobby?.map,host:lobby?.hostId===profile?.id,setupStep:active&&!simulated?setupStep:0};
+ const state={community:community(lobby),visible:active&&(running||community(lobby)&&nextState==="client-process"),menuConfirmed:running,ready,game:game(selected)?.short||'',sessionUp:!!lobby?.connection,test:lobby?.test===true,simulated,mode:lobby?.mode,map:lobby?.map,host:lobby?.hostId===profile?.id,setupStep:active&&!simulated?setupStep:0};
  const signature=JSON.stringify(state);
  if(signature!==overlaySignature){overlaySignature=signature;try{await api.overlay(state);}catch{overlaySignature='';}}
  }finally{processPollBusy=false;}
@@ -330,7 +363,15 @@ async function doAction(action){
  if(['launch','launch-match'].includes(type)&&api&&lobby&&!community(lobby)&&!providers(lobby.game).includes('original'))throw Error('Original client disabled. Update the coordinator and rejoin.');
  if(type==='open-client'||type==='client-ready'){
   if(!api||lobby?.phase!=='handshake'||!community(lobby)||!providers(lobby.game).includes(lobby.provider))throw Error('Client unavailable. Return to the lobby to choose a shared client.');
-  if(type==='open-client'){await api.openClient(lobby.game);showNotice('Launcher opened. Select the agreed multiplayer game.',true);}
+  if(type==='open-client'){
+   const {id,game:selected,provider}=lobby;
+   if(launchPendingId===id||running)return;
+   launchPendingId=id;renderLobby();
+   try{
+    const result=await api.openClient(selected);
+    if(lobby?.id===id&&lobby.provider===provider)showNotice((result===true?'Launcher opened. ':'Already open. ')+'Select '+clientLabel(game(selected))+'.',true);
+   }finally{if(lobby?.id===id&&lobby.provider===provider){launchPendingId=null;renderLobby();checkProcess();}}
+  }
   else{confirmedClient=lobby.id;running=true;renderLobby();checkProcess();}
   return;
  }
@@ -391,8 +432,11 @@ async function doAction(action){
      if(api)await api.copyConnection(c.value);
      else {await navigator.clipboard.writeText('/connect '+c.value);}
      showNotice('Connection command copied. Paste it into the game console.',true);
-   }else if(lobby.hostId!==profile.id)showNotice('Accept the in-game invite from '+c.value+'.',true);
+   }else if(lobby.hostId!==profile.id)showNotice(connectionHelp(lobby,false),true);
    send('loaded');
+ }
+ else if(type==='fallback'){
+   if(community(lobby)&&!lobby.connection&&lobby.hostId===profile.id&&confirm('Switch everyone to Original / Steam and keep the votes? Close the community game before launching the original.'))send('fallback');
  }
  else if(type==='cancel'){if(confirm(lobby?.test?'Cancel this solo test?':'Cancel this session for everyone?'))send('cancel');}
  else if(type==='leave'){running=false;simulatedSoloId=null;resetMatchLaunch();send('leave');}

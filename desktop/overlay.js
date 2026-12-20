@@ -3,6 +3,9 @@ window.rallyOverlay.onState(state=>{
  document.getElementById('game').textContent=(state.test?'Solo test · ':'Rally · ')+state.game;
  document.getElementById('selection').textContent=state.selection||'';
  document.getElementById('state').textContent=state.test?(state.ready?'Ready to continue test':state.simulated?'Simulated game readiness':'Verify map and mode in-game'):state.ready?'Ready to join':state.sessionUp?'Waiting for other players':state.host?'Verify map and mode in-game':'Waiting for host';
+ if(state.community&&state.host&&!state.sessionUp)document.getElementById("state").textContent=state.community==="Plutonium"&&state.game==="BO2"?"Custom Games · Setup Game":"Private Match · Verify mode and map";
+ if(state.community==='Plutonium'&&!state.host&&state.ready)document.getElementById('state').textContent=state.game==='WaW'?'F10 → Friends List → Double-click host':'Accept the host invite';
+ if(state.community&&!state.menuConfirmed)document.getElementById('state').textContent='Check multiplayer, then confirm in Rally';
  const step=state.setupStep||0;
  if(state.prepare)document.getElementById('state').textContent=step===2?'Paste map and press Enter separately. Verify the match.':step===1?'At the MP menu, paste mode and Enter first.':'At the MP menu, copy the mode command.';
  document.getElementById('setupButtons').hidden=!state.prepare;
