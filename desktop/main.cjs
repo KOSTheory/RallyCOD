@@ -116,6 +116,40 @@ app.whenReady().then(async()=>{
   return out;
  }
  handle('clients',configuredClients);
+ const {discover,steamRoots}=require('./discovery.cjs');
+ const {randomUUID}=require('node:crypto');
+ let candidates=new Map();
+ handle('discover',async custom=>{
+  const folders=[];
+  if(custom){
+   const choice=await dialog.showOpenDialog(main,{title:'Scan game or launcher folder',properties:['openDirectory']});
+   if(choice.canceled)return null;
+   folders.push(choice.filePaths[0]);
+  }
+  const clients=['desktop','downloads'].map(k=>app.getPath(k));
+  for(const root of [process.env.LOCALAPPDATA,process.env.ProgramFiles,...clients.slice()].filter(Boolean)){
+   clients.push(path.join(root,'Plutonium'));
+  }
+  const found=await discover({steam:await steamRoots(),folders,clients,bases:installations()});
+  candidates=new Map(found.map(row=>[randomUUID(),row]));
+  return Array.from(candidates,([key,row])=>({...row,key}));
+ });
+ handle('use-discovery',async key=>{
+  const row=candidates.get(key);
+  if(!row)throw Error('Scan again to refresh these results.');
+  const {id,file,client}=row,g=adapter(id);
+  const target=client?settings.clients:settings.paths;
+  const answer=await dialog.showMessageBox(main,{type:'question',buttons:['Cancel','Use file'],cancelId:0,defaultId:0,
+   message:'Use this '+(client?g.community+' launcher':'game')+' for '+g.short+'?',
+   detail:file+'\n\nOnly choose files you trust. Rally checks filenames, not publisher signatures.'+(target[id]?'\nReplaces '+target[id]:'')});
+  if(answer.response!==1)return false;
+  const verified=client?providerPlan(id,installations()[id],file).file:verify(id,file);
+  if(verified!==file||!fs.lstatSync(file).isFile())throw Error('File changed. Scan again.');
+  const previous=target[id];
+  target[id]=file;
+  try{save();}catch(error){target[id]=previous;throw error;}
+  return true;
+ });
  handle('choose-client',async id=>{
   const g=adapter(id);
   if(!g.community)throw Error('Unsupported launcher.');

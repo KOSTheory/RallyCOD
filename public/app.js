@@ -101,7 +101,35 @@ function renderRoster(){
  $('players').innerHTML=lobby?lobby.players.map(p=>'<div class="player"><div class="avatar">'+escapeHtml(p.name.slice(0,2).toUpperCase())+'</div><div><strong>'+escapeHtml(p.name)+'</strong><small>'+[p.id===profile.id?'You':null,p.id===lobby.ownerId?'Leader':null,p.id===lobby.hostId?'Host':null,p.loaded?'Loaded':p.installed.length+' game(s)'].filter(Boolean).join(' · ')+'</small></div></div>').join(''):'<p class="muted">Create or join a private lobby to see your party.</p>';
 }
 const localTests=new Map();
+let discoveries=[],scanning=false,scanStatus='';
+async function scanLibrary(custom){
+ if(scanning)return;
+ scanning=true;renderDiscovery();
+ try{
+  const rows=await api.discover(custom);
+  if(rows!==null){
+   discoveries=rows;
+   scanStatus=rows.length?'Review detected files. Link each game before its launcher.':'No matches found. Try scanning a specific folder.';
+  }
+ }catch{scanStatus='Scan failed. You can still choose files manually.';}
+ finally{scanning=false;renderDiscovery();}
+}
+function renderDiscovery(){
+ if(!api?.discover)return;
+ const box=$('discovery'),locked=scanning||!!lobby&&lobby.phase!=='queue';
+ box.hidden=false;
+ box.innerHTML='<strong>Local discovery</strong> '+formButton('Rescan','scan',scanning)+' '+formButton('Scan folder','scan:folder',scanning)+
+  '<p role="status">'+(scanning?'Scanning local libraries…':scanStatus)+'</p>'+discoveries.map(row=>{
+   const game=games.find(g=>g.id===row.id),base=installations[row.id];
+   const current=(row.client?clientFiles:installations)[row.id];
+   const needsBase=row.client&&(!base||game.community==='AlterWare'&&base.slice(0,-base.split(/[\\/]/).pop().length)!==row.file.slice(0,-row.file.split(/[\\/]/).pop().length));
+   const label=current===row.file?'Linked':needsBase?'Link game first':current?'Replace':'Use';
+   return '<div class="detected"><span><b>'+escapeHtml(game.short+(row.client?' · '+game.community:''))+'</b><br>'+escapeHtml(row.file)+'</span>'+
+    formButton(label,'use-discovery:'+row.key,locked||needsBase||current===row.file)+'</div>';
+  }).join('');
+}
 function renderGames(){
+ renderDiscovery();
  const activeMatch=!!lobby&&!['queue','complete','cancelled'].includes(lobby.phase);
  $('gameNotice').textContent=api?'Choose the base multiplayer executable first, then link a trusted community launcher. Community preferred allows Original / Steam when a party member lacks the launcher. Community only excludes that fallback. Local tests use the original game.':'Browser test mode: toggle simulated installations. There is no desktop file access or game launching in this preview.';
  $('gameCards').innerHTML=games.map(g=>{
@@ -282,6 +310,17 @@ async function doAction(action){
  const [type,...rest]=action.split(':'),arg=rest.join(':');hideNotice();
  try{
  if(['games','profile','lobby'].includes(type)){view=type;render();return;}
+ if(type==='scan'){await scanLibrary(arg==='folder');return;}
+ if(type==='use-discovery'){
+  if(scanning||lobby&&lobby.phase!=='queue')return;
+  if(await api.useDiscovery(arg)){
+   installations=await api.installations();clientFiles=await api.clients();
+   localTests.delete(discoveries.find(row=>row.key===arg)?.id);
+   if(lobby?.phase==='queue')send('manifest',{installed:installed()});
+   render();
+  }
+  return;
+ }
  if(type==='test-launch'||type==='test-running'){await testInstallation(arg,type==='test-launch');return;}
  if(type==='client'||type==='unlink'){
   if(!api||lobby&&lobby.phase!=='queue')return;
@@ -425,6 +464,7 @@ async function init(){
   $('autoUpdates').onchange=e=>updateAction('updateAuto',e.target.checked);
   updateAction('updateStatus');
   $('environment').textContent='Desktop · local manifest';installations=await api.installations();clientFiles=await api.clients();$('desktopSettings').hidden=false;
+  if(api.discover)void scanLibrary(false);
   const monitors=await api.monitors();$('monitor').innerHTML=monitors.map(m=>'<option value="'+m.id+'" '+(m.selected?'selected':'')+'>'+escapeHtml(m.label)+'</option>').join('');
   $('monitor').onchange=()=>api.setMonitor($('monitor').value);
   api.onPrepare(index=>{if([0,1].includes(index))doAction('copy-setup:'+index);});api.onJoin(()=>doAction('loaded'));processTimer=setInterval(checkProcess,1500);

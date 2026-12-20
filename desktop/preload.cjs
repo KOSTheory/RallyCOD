@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('rallyDesktop',{
  updateAuto:value=>ipcRenderer.invoke('update-auto',value),
  updateSchedule:()=>ipcRenderer.invoke('update-schedule'),
  updateUnschedule:()=>ipcRenderer.invoke('update-unschedule'),
+ discover:custom=>ipcRenderer.invoke("discover",custom),
+ useDiscovery:key=>ipcRenderer.invoke("use-discovery",key),
  clients:()=>ipcRenderer.invoke('clients'),
  chooseClient:id=>ipcRenderer.invoke('choose-client',id),
  removeClient:id=>ipcRenderer.invoke('remove-client',id),

@@ -1,4 +1,4 @@
-# RallyCOD — Private Multiplayer Coordinator (0.2.0)
+# RallyCOD — Private Multiplayer Coordinator (0.2.1)
 
 **Rally** is a provisional interface name for the project. This is an original launcher and private session coordinator, not a game or an engine merger. This public repository contains only the application source, general setup instructions, and automated tests.
 
@@ -239,3 +239,11 @@ Update the coordinator and all party members together. Under Game installations 
 Community preferred offers the community client first, then Original / Steam. Community only excludes the original executable from voting. Original only excludes community clients. Only the common provider names are used in matchmaking. Local paths stay on the desktop. Voting locks the shared provider. If launch fails, cancel and revise the party settings before voting again. The original route launches the configured executable, which may invoke Steam.
 
 Community readiness is manual. Confirm the multiplayer menu in Rally and set up the agreed private match yourself. The overlay relies on that confirmation. No server provisioning or automatic community joining is included. Browser simulations and older participants advertise original only. WaW's separate console steps apply to the original client.
+
+## Automatic discovery in 0.2.1
+
+Open **Game installations** in the desktop app. Rally checks Steam's Windows user registry entry, default Steam locations and libraries listed in libraryfolders.vdf at startup. It looks for Plutonium on the desktop, in Downloads and in common Plutonium folders. It checks game folders for supported clients, including AlterWare beside the Advanced Warfare executable.
+
+**Rescan** repeats the default search. **Scan folder** adds a folder, its immediate subfolders and its Steam common directory for that scan only. For a portable launcher, select its containing folder. The browser preview has no scanner.
+
+Check the full path, choose **Use** or **Replace** and confirm the file. Link the base game before its launcher. Scanning never starts programs or changes saved paths. Matching filenames do not establish authenticity. Only link executables you trust. Missing or inaccessible folders are skipped. Manual selection remains available.
